@@ -26,3 +26,6 @@ dist-ssr
 .env 
 node_modules/ 
 dist/ 
+
+# Private notes (demo logins, leads) — never commit
+HANDOFF.md

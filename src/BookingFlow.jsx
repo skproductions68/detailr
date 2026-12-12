@@ -9,6 +9,7 @@ import {
   AlertTriangle, Info, Phone, User,
 } from "lucide-react";
 import { formatMoney } from "./currency";
+import { supabase } from "./supabase";
 const Car3D = lazy(() => import("./Car3D"));
 
 // ── Utilities ──────────────────────────────────────────────
@@ -174,12 +175,22 @@ const CarBlueprintViewer = ({ panels, selectedPanels, onToggle }) => (
 // ═══════════════════════════════════════════════════════════
 
 export default function BookingFlow({ shop, onSubmit }) {
-  const { packages, addons, vehicles, panels, bookings, settings } = shop;
+  const { packages, addons, vehicles, panels, settings } = shop;
+
+  // Dates already at the bay limit (the database only reveals dates, never bookings)
+  const [fullDates, setFullDates] = useState([]);
+  useEffect(() => {
+    let active = true;
+    supabase.rpc("full_dates").then(({ data }) => {
+      if (active) setFullDates((data || []).map(String));
+    });
+    return () => { active = false; };
+  }, []);
+
   const sizeMultipliers = useMemo(
     () => settings?.size_multipliers || { Sedan: 1 },
     [settings]
   );
-  const bayLimit = settings?.bay_limit || 6;
   const fmt = (n) => formatMoney(n, settings?.currency);
 
   const vehicleDB = useMemo(() => groupVehicles(vehicles), [vehicles]);
@@ -239,10 +250,7 @@ export default function BookingFlow({ shop, onSubmit }) {
     return { base, multiplier: mult, adjustment: adj, addons: add, total: base * mult + add };
   }, [pkg, form.vehicle.size, form.addons, addons, sizeMultipliers]);
 
-  const isFull = useMemo(() => {
-    if (!form.date) return false;
-    return bookings.filter((b) => b.booking_date === form.date).length >= bayLimit;
-  }, [bookings, form.date, bayLimit]);
+  const isFull = !!form.date && fullDates.includes(form.date);
 
   const canGo2 = form.vehicle.make && form.vehicle.model && form.vehicle.reg;
   const canSubmit = form.date && form.packageId && !isFull && form.customer.name && form.customer.phone;

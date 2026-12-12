@@ -1,12 +1,15 @@
 // App.jsx — root shell
-// Welcome screen (default) → sidebar nav → routes to Book, Track, Admin.
-// Admin is gated by Supabase Auth (per-staff email/password login).
+// Two separate apps on one bundle:
+//   /admin  → staff login page → Admin console (staff accounts only)
+//   /*      → public site: Welcome → Book / Track
+// The public site never loads bookings. The admin console only works for
+// accounts listed in the `staff` table (enforced by database rules, not just UI).
 // Global atmosphere (Backdrop) + toast feedback live in fx.jsx.
 
 import { useState, useEffect } from "react";
 import {
-  Menu, X, ArrowRight, Home, Calendar, Search, Lock, Shield,
-  CheckCircle2, Printer, MapPin,
+  Menu, X, ArrowRight, Home, Calendar, Search, Lock,
+  Printer, MapPin,
 } from "lucide-react";
 import { supabase } from "./supabase";
 import { useShopData } from "./useShopData";
@@ -283,7 +286,6 @@ const Sidebar = ({ open, onClose, view, onNavigate, shopName }) => {
     ["home",  "Home",         <Home size={16} />],
     ["book",  "Book Now",     <Calendar size={16} />],
     ["track", "Track My Car", <Search size={16} />],
-    ["admin", "Studio Admin", <Shield size={16} />],
   ];
 
   return (
@@ -323,7 +325,6 @@ const Sidebar = ({ open, onClose, view, onNavigate, shopName }) => {
             >
               <span className="opacity-70">{icon}</span>
               {label}
-              {key === "admin" && <Lock size={11} className="ml-auto opacity-50" />}
             </button>
           ))}
         </nav>
@@ -400,7 +401,7 @@ const AdminLogin = ({ onCancel }) => {
             onClick={onCancel}
             className="flex-1 px-6 py-3 text-sm uppercase tracking-wider border border-white/20 text-white hover:border-white transition-all"
           >
-            Cancel
+            Back to site
           </button>
           <button
             onClick={submit}
@@ -419,74 +420,145 @@ const AdminLogin = ({ onCancel }) => {
 // ROOT APP
 // ═══════════════════════════════════════════════════════════
 
-export default function App() {
-  const shop = useShopData();
+const isAdminPath = () => /^\/admin\/?$/.test(window.location.pathname);
 
-  const [view, setView] = useState("home"); // home | book | track | admin | done
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [session, setSession] = useState(null);
-  const [adminPrompt, setAdminPrompt] = useState(false);
-  const [confirmation, setConfirmation] = useState(null);
+const LoadingScreen = ({ label = "Connecting to studio" }) => (
+  <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center">
+    <StyleBlock />
+    <Backdrop />
+    <div className="relative z-10 flex flex-col items-center gap-4">
+      <div className="flex items-center gap-2.5 text-[10px] font-mono text-gray-400 tracking-[0.35em] uppercase">
+        <span className="live-dot inline-block w-1.5 h-1.5 rounded-full" style={{ background: "#e10600" }} />
+        {label}
+      </div>
+      <div className="w-40 h-px bg-white/10 overflow-hidden">
+        <div className="h-full w-1/3 bg-white/60 grid-drift" style={{ animation: "marqueeScroll 1.2s linear infinite" }} />
+      </div>
+    </div>
+  </div>
+);
+
+const ErrorScreen = ({ error }) => (
+  <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center px-6">
+    <div className="max-w-lg border border-red-900/50 bg-red-950/20 p-6">
+      <div className="text-[10px] font-mono text-red-500 tracking-widest uppercase mb-2">
+        ✕ DATABASE ERROR
+      </div>
+      <p className="text-white text-sm mb-2">Couldn't load studio data.</p>
+      <p className="text-gray-500 text-xs font-mono break-all">{String(error.message || error)}</p>
+    </div>
+  </div>
+);
+
+export default function App() {
+  return isAdminPath() ? <AdminApp /> : <PublicApp />;
+}
+
+// ── /admin: staff login → admin console ─────────────────────
+function AdminApp() {
+  // undefined = still checking, null = signed out
+  const [session, setSession] = useState(undefined);
+  // Staff check result, tagged with the user it was made for
+  const [staffCheck, setStaffCheck] = useState({ userId: null, ok: false });
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, sess) => {
-      setSession(sess);
-      if (sess) {
-        setAdminPrompt(false);
-        setView("admin");
-      } else {
-        setView((v) => (v === "admin" ? "home" : v));
-      }
-    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, sess) => setSession(sess));
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const navigate = (key) => {
-    if (key === "admin") {
-      if (session) setView("admin");
-      else setAdminPrompt(true);
-      return;
-    }
-    setView(key);
-  };
+  const userId = session?.user?.id || null;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    supabase.rpc("is_staff").then(({ data, error }) => {
+      if (active) setStaffCheck({ userId, ok: !error && data === true });
+    });
+    return () => { active = false; };
+  }, [userId]);
 
-  const lockAdmin = async () => {
+  // null = still checking for the current user
+  const isStaff = userId && staffCheck.userId === userId ? staffCheck.ok : null;
+
+  const shop = useShopData({ staff: isStaff === true });
+
+  const signOut = async () => {
     await supabase.auth.signOut();
-    setSession(null);
-    setView("home");
-    toast("Admin locked");
+    toast("Signed out");
   };
 
-  // Booking submit — write to bookings table, then show confirmation
+  if (session === undefined || (session && isStaff === null)) return <LoadingScreen label="Checking access" />;
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-[#060607]">
+        <StyleBlock />
+        <Backdrop />
+        <Toaster />
+        <AdminLogin onCancel={() => window.location.assign("/")} />
+      </div>
+    );
+  }
+
+  if (!isStaff) {
+    return (
+      <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center px-6">
+        <StyleBlock />
+        <Backdrop />
+        <div className="relative z-10 glass max-w-md p-8 text-center">
+          <div className="text-[10px] font-mono text-red-500 tracking-widest uppercase mb-2">✕ No staff access</div>
+          <p className="text-gray-300 text-sm mb-6">
+            {session.user?.email} isn't a staff account for this studio. Ask the studio owner to add you.
+          </p>
+          <button onClick={signOut} className="px-6 py-3 text-sm uppercase tracking-wider bg-white text-black font-bold">
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (shop.loading) return <LoadingScreen />;
+  if (shop.error) return <ErrorScreen error={shop.error} />;
+
+  return (
+    <div className="min-h-screen bg-[#060607] text-gray-100">
+      <StyleBlock />
+      <Backdrop />
+      <Toaster />
+      <div className="relative z-10">
+        <AdminPanel shop={shop} onLock={signOut} />
+      </div>
+    </div>
+  );
+}
+
+// ── Public site: welcome / book / track ─────────────────────
+function PublicApp() {
+  const shop = useShopData();
+
+  const [view, setView] = useState("home"); // home | book | track | done
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
+
+  // Booking submit — the database prices it, checks the bay limit and
+  // returns only this new booking.
   const submitBooking = async (form) => {
     const pkg = shop.packages.find((p) => p.id === form.packageId);
-    const mult = shop.settings?.size_multipliers?.[form.vehicle.size] || 1;
-    const addonsTotal = form.addons.reduce(
-      (acc, id) => acc + (shop.addons.find((a) => a.id === id)?.price || 0),
-      0
-    );
-    const total = Math.round((pkg?.base_price || 0) * mult + addonsTotal);
 
-    const firstStage =
-      shop.stages.find((s) => !s.is_final)?.name || shop.stages[0]?.name || "Decontamination";
-
-    const { data, error } = await supabase.from("bookings").insert({
-      customer_name:  form.customer.name,
-      customer_phone: form.customer.phone,
-      vehicle_make:   form.vehicle.make,
-      vehicle_model:  form.vehicle.model,
-      vehicle_year:   form.vehicle.year,
-      vehicle_reg:    form.vehicle.reg,
-      vehicle_size:   form.vehicle.size,
-      package_id:     form.packageId,
-      panels:         form.panels,
-      addons:         form.addons,
-      booking_date:   form.date,
-      status:         firstStage,
-      credits:        pkg?.credits || { wash: 0, towel: 0, shampoo: 0 },
-      total_price:    total,
-    }).select().single();
+    const { data, error } = await supabase.rpc("create_booking", {
+      p_customer_name:  form.customer.name,
+      p_customer_phone: form.customer.phone,
+      p_vehicle_make:   form.vehicle.make,
+      p_vehicle_model:  form.vehicle.model,
+      p_vehicle_year:   form.vehicle.year,
+      p_vehicle_reg:    form.vehicle.reg,
+      p_vehicle_size:   form.vehicle.size,
+      p_package_id:     form.packageId,
+      p_panels:         form.panels,
+      p_addons:         form.addons,
+      p_booking_date:   form.date,
+    });
 
     if (error) {
       toast("Booking failed: " + error.message, "err");
@@ -501,39 +573,8 @@ export default function App() {
     return true;
   };
 
-  // Loading state
-  if (shop.loading) {
-    return (
-      <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center">
-        <StyleBlock />
-        <Backdrop />
-        <div className="relative z-10 flex flex-col items-center gap-4">
-          <div className="flex items-center gap-2.5 text-[10px] font-mono text-gray-400 tracking-[0.35em] uppercase">
-            <span className="live-dot inline-block w-1.5 h-1.5 rounded-full" style={{ background: "#e10600" }} />
-            Connecting to studio
-          </div>
-          <div className="w-40 h-px bg-white/10 overflow-hidden">
-            <div className="h-full w-1/3 bg-white/60 grid-drift" style={{ animation: "marqueeScroll 1.2s linear infinite" }} />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Error state
-  if (shop.error) {
-    return (
-      <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center px-6">
-        <div className="max-w-lg border border-red-900/50 bg-red-950/20 p-6">
-          <div className="text-[10px] font-mono text-red-500 tracking-widest uppercase mb-2">
-            ✕ DATABASE ERROR
-          </div>
-          <p className="text-white text-sm mb-2">Couldn't load studio data.</p>
-          <p className="text-gray-500 text-xs font-mono break-all">{String(shop.error.message || shop.error)}</p>
-        </div>
-      </div>
-    );
-  }
+  if (shop.loading) return <LoadingScreen />;
+  if (shop.error) return <ErrorScreen error={shop.error} />;
 
   return (
     <div className="min-h-screen bg-[#060607] text-gray-100">
@@ -564,15 +605,10 @@ export default function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         view={view}
-        onNavigate={navigate}
+        onNavigate={setView}
         shopName={shop.settings?.shop_name}
       />
 
-      {adminPrompt && !session && (
-        <AdminLogin onCancel={() => setAdminPrompt(false)} />
-      )}
-
-      {/* Views */}
       {view === "home" && (
         <WelcomeScreen
           settings={shop.settings}
@@ -588,11 +624,7 @@ export default function App() {
       )}
       {view === "track" && (
         <div className="relative z-10">
-          <TrackingView
-            bookings={shop.bookings}
-            packages={shop.packages}
-            stages={shop.stages}
-          />
+          <TrackingView packages={shop.packages} stages={shop.stages} />
         </div>
       )}
       {view === "done" && confirmation && (
@@ -602,11 +634,6 @@ export default function App() {
           onTrack={() => setView("track")}
           onHome={() => setView("home")}
         />
-      )}
-      {view === "admin" && session && (
-        <div className="relative z-10">
-          <AdminPanel shop={shop} onLock={lockAdmin} />
-        </div>
       )}
     </div>
   );

@@ -1,47 +1,56 @@
 // TrackingView.jsx
-// Customer plate lookup. Reads bookings + stages from props.
-// NEW: per-stage photos — staff upload shots as they work; the customer
-// sees them appear live under each stage (Supabase realtime).
+// Customer lookup: registration plate + last 4 digits of the phone used to
+// book. The database returns only that one booking (no phone, first name
+// only) with its stage photos, via the track_booking() function. The page
+// re-checks every 20 s while open so new stages and photos appear.
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { Camera, Search } from "lucide-react";
 import { supabase } from "./supabase";
 import { Lightbox } from "./fx";
 
-const cleanPlate = (s) => (s || "").toUpperCase().replace(/[\s-]/g, "");
+const POLL_MS = 20000;
 
-export default function TrackingView({ bookings, packages, stages }) {
+export default function TrackingView({ packages, stages }) {
   const [plate, setPlate] = useState("");
-  const [searched, setSearched] = useState(false);
-  const [photos, setPhotos] = useState([]);
+  const [last4, setLast4] = useState("");
+  const [query, setQuery] = useState(null); // { plate, last4 } once searched
+  const [booking, setBooking] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [lightbox, setLightbox] = useState(null);
 
-  const booking = useMemo(() => {
-    if (!searched || !plate.trim()) return null;
-    return bookings.find((b) => cleanPlate(b.vehicle_reg) === cleanPlate(plate));
-  }, [searched, plate, bookings]);
+  const searched = query !== null;
+  const canSearch = plate.trim() && /^\d{4}$/.test(last4);
 
-  // Load this booking's photos + keep them live
+  const fetchBooking = useCallback(async (q) => {
+    const { data, error } = await supabase.rpc("track_booking", {
+      p_plate: q.plate,
+      p_phone_last4: q.last4,
+    });
+    return error ? null : data;
+  }, []);
+
+  const search = async () => {
+    if (!canSearch) return;
+    const q = { plate: plate.trim(), last4 };
+    setBusy(true);
+    const b = await fetchBooking(q);
+    setBusy(false);
+    setQuery(q);
+    setBooking(b);
+  };
+
+  // Keep the found booking fresh while the page is open
   useEffect(() => {
-    if (!booking) { setPhotos([]); return; }
-    let active = true;
-    const load = async () => {
-      const { data } = await supabase
-        .from("booking_photos")
-        .select("*")
-        .eq("booking_id", booking.id)
-        .order("created_at");
-      if (active) setPhotos(data || []);
-    };
-    load();
-    const ch = supabase
-      .channel(`photos-${booking.id}`)
-      .on("postgres_changes",
-        { event: "*", schema: "public", table: "booking_photos", filter: `booking_id=eq.${booking.id}` },
-        () => load())
-      .subscribe();
-    return () => { active = false; supabase.removeChannel(ch); };
-  }, [booking]);
+    if (!query || !booking) return;
+    const t = setInterval(async () => {
+      const b = await fetchBooking(query);
+      if (b) setBooking(b);
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [query, booking, fetchBooking]);
+
+  const photos = useMemo(() => booking?.photos || [], [booking]);
 
   const photosByStage = useMemo(() => {
     const m = {};
@@ -59,23 +68,34 @@ export default function TrackingView({ bookings, packages, stages }) {
       <div className="mb-10">
         <div className="text-[10px] text-gray-500 uppercase tracking-[0.35em] mb-2 font-mono">Live Status</div>
         <h1 className="display text-3xl text-white">TRACK YOUR VEHICLE</h1>
-        <p className="text-gray-400 text-sm mt-2">Enter your registration plate to see real-time progress — with photos from the bay.</p>
+        <p className="text-gray-400 text-sm mt-2">Enter your registration plate and the last 4 digits of the phone number you booked with.</p>
       </div>
 
       {/* Search */}
-      <div className="flex mb-10">
+      <div className="flex flex-col sm:flex-row gap-2 sm:gap-0 mb-10">
         <input
           value={plate}
-          onChange={(e) => { setPlate(e.target.value); setSearched(false); }}
-          onKeyDown={(e) => e.key === "Enter" && setSearched(true)}
-          placeholder="e.g. BHP-999"
-          className="flex-1 min-w-0 glass border-r-0 text-white text-xl px-5 py-4 focus:outline-none focus:border-white/50 uppercase tracking-widest placeholder-gray-700 font-mono transition-colors"
+          onChange={(e) => { setPlate(e.target.value); setQuery(null); }}
+          onKeyDown={(e) => e.key === "Enter" && search()}
+          placeholder="Plate, e.g. BHP-999"
+          aria-label="Registration plate"
+          className="flex-1 min-w-0 glass sm:border-r-0 text-white text-xl px-5 py-4 focus:outline-none focus:border-white/50 uppercase tracking-widest placeholder-gray-700 font-mono transition-colors"
+        />
+        <input
+          value={last4}
+          onChange={(e) => { setLast4(e.target.value.replace(/\D/g, "").slice(0, 4)); setQuery(null); }}
+          onKeyDown={(e) => e.key === "Enter" && search()}
+          inputMode="numeric"
+          placeholder="Last 4"
+          aria-label="Last 4 digits of your phone number"
+          className="sm:w-32 min-w-0 glass sm:border-r-0 text-white text-xl px-5 py-4 focus:outline-none focus:border-white/50 tracking-widest placeholder-gray-700 font-mono transition-colors"
         />
         <button
-          onClick={() => setSearched(true)}
-          className="bg-white text-black px-6 sm:px-7 py-4 text-sm font-bold tracking-widest uppercase hover:bg-gray-100 transition-colors flex items-center gap-2"
+          onClick={search}
+          disabled={!canSearch || busy}
+          className="bg-white text-black px-6 sm:px-7 py-4 text-sm font-bold tracking-widest uppercase hover:bg-gray-100 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
         >
-          <Search size={14} /> Find
+          <Search size={14} /> {busy ? "…" : "Find"}
         </button>
       </div>
 
@@ -84,7 +104,7 @@ export default function TrackingView({ bookings, packages, stages }) {
         <div className="glass p-8 text-center">
           <div className="text-gray-500 text-[10px] font-mono tracking-widest mb-2">NO RECORD FOUND</div>
           <p className="text-gray-400 text-sm">
-            Plate <span className="font-mono text-white">{plate.toUpperCase()}</span> has no active booking.
+            Plate <span className="font-mono text-white">{plate.toUpperCase()}</span> with those phone digits has no booking.
             <br />Please verify your number or contact the studio.
           </p>
         </div>
@@ -180,7 +200,7 @@ export default function TrackingView({ bookings, packages, stages }) {
 
           <div className="px-6 py-3 border-t border-white/5 flex justify-between text-[10px] text-gray-600 font-mono">
             <span>Booked: {booking.booking_date}</span>
-            {booking.customer_name && <span>{booking.customer_name} · {booking.customer_phone}</span>}
+            {booking.first_name && <span>{booking.first_name}</span>}
           </div>
         </div>
       )}
