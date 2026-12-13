@@ -1,17 +1,16 @@
 // admin/Floor.jsx
-// The studio floor: which car is in which bay, who is working on it,
-// and how many cars are in the building and in process right now.
-// Reads bookings.bay / bookings.technician and shop_settings.bays.
+// The studio floor: which car is in which bay, and how many cars are in the
+// building and in process right now. Reads bookings.bay and shop_settings.bays.
 
-import { useMemo, useState } from "react";
-import { ChevronRight, UserRound } from "lucide-react";
+import { useMemo } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "../supabase";
 import { toast } from "../fx";
 import { floorStatus, stageProgress } from "../shopLogic";
 import { Section } from "./Ops";
+import { InvoiceButtons } from "./Invoices";
 
 const carOf = (b) => [b.vehicle_make, b.vehicle_model].filter(Boolean).join(" ");
-const DAY = 86400000;
 
 async function patchBooking(id, patch) {
   const { error } = await supabase.from("bookings").update(patch).eq("id", id);
@@ -20,37 +19,11 @@ async function patchBooking(id, patch) {
 
 const STATE_LABEL = { waiting: "Waiting to start", working: "Being worked on", ready: "Ready to collect" };
 
-// Technician picker: names already used, plus "Add technician…"
-const TechSelect = ({ b, techs, className = "" }) => (
-  <label className={`flex items-center gap-2 min-w-0 ${className}`}>
-    <UserRound size={14} className="text-[color:var(--ink-3)] shrink-0" aria-hidden="true" />
-    <span className="sr-only">Technician for {b.vehicle_reg}</span>
-    <select
-      value={b.technician || ""}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => {
-        let v = e.target.value;
-        if (v === "__new") {
-          v = (prompt("Technician's name") || "").trim();
-          if (!v) return;
-        }
-        patchBooking(b.id, { technician: v || null });
-      }}
-      className="field-select min-w-0 flex-1"
-    >
-      <option value="">No technician</option>
-      {techs.map((t) => <option key={t} value={t}>{t}</option>)}
-      <option value="__new">Add technician…</option>
-    </select>
-  </label>
-);
-
 const BaySelect = ({ b, bays, occupied, label = "Bay" }) => (
   <label className="flex items-center gap-2 shrink-0">
     <span className="text-[13px] text-[color:var(--ink-3)]">{label}</span>
     <select
       value={b.bay || ""}
-      onClick={(e) => e.stopPropagation()}
       onChange={(e) => patchBooking(b.id, { bay: e.target.value ? Number(e.target.value) : null })}
       className="field-select w-[92px]"
       aria-label={`Bay for ${b.vehicle_reg}`}
@@ -78,37 +51,31 @@ const Progress = ({ stages, b }) => {
   );
 };
 
-const NextStage = ({ b, stages }) => {
+// Back one stage / forward one stage
+export const StageStepper = ({ b, stages, onMove }) => {
   const i = stages.findIndex((s) => s.name === b.status);
-  const next = stages[i + 1]?.name;
-  if (!next) return null;
+  const prev = i > 0 ? stages[i - 1].name : null;
+  const next = i >= 0 ? stages[i + 1]?.name : null;
+  const move = onMove || ((to) => patchBooking(b.id, { status: to }));
   return (
-    <button type="button" className="chip !min-h-[34px] !text-[13px] w-full justify-center"
-      onClick={() => patchBooking(b.id, { status: next })}>
-      Move to {next} <ChevronRight size={14} aria-hidden="true" />
-    </button>
+    <div className="flex gap-2">
+      <button type="button" className="chip !min-h-[36px] !px-3 shrink-0" disabled={!prev}
+        onClick={() => prev && move(prev)} aria-label={prev ? `Back to ${prev}` : "Already at the first stage"} title={prev ? `Back to ${prev}` : undefined}>
+        <ChevronLeft size={15} aria-hidden="true" /> Back
+      </button>
+      {next && (
+        <button type="button" className="chip !min-h-[36px] !text-[13px] flex-1 min-w-0 justify-center" onClick={() => move(next)}>
+          <span className="truncate">Move to {next}</span> <ChevronRight size={14} className="shrink-0" aria-hidden="true" />
+        </button>
+      )}
+    </div>
   );
 };
 
-const CarCard = ({ b, pkg, stages, techs, onOpen }) => (
-  <div className="grid gap-3">
-    <button type="button" onClick={() => onOpen?.(b)} className="text-left min-w-0">
-      <div className="flex items-baseline gap-2 min-w-0">
-        <span className="text-white font-semibold tnum truncate">{b.vehicle_reg}</span>
-        <span className="text-[13px] text-[color:var(--ink-3)] truncate">{b.customer_name}</span>
-      </div>
-      <div className="text-[14px] text-[color:var(--ink-2)] truncate">{carOf(b)}{pkg ? ` · ${pkg.name}` : ""}</div>
-    </button>
-    <Progress stages={stages} b={b} />
-    <TechSelect b={b} techs={techs} />
-    <NextStage b={b} stages={stages} />
-  </div>
-);
-
-export const FloorTab = ({ bookings, stages, packages, settings, onOpen }) => {
+export const FloorTab = ({ bookings, stages, packages, addons, panels, settings, onOpen }) => {
   const byId = useMemo(() => Object.fromEntries(packages.map((p) => [p.id, p])), [packages]);
   const bays = Math.max(1, Number(settings?.bays) || 4);
-  const [now] = useState(() => Date.now());
+  const ctx = { packages, addons, panels, settings, stages };
 
   const d = useMemo(() => {
     const where = floorStatus(stages);
@@ -120,16 +87,8 @@ export const FloorTab = ({ bookings, stages, packages, settings, onOpen }) => {
     });
     const loose = inside.filter((b) => (!b.bay || b.bay > bays) && where(b.status) !== "ready");
     const pickup = by("ready").filter((b) => !b.bay || b.bay > bays);
-    const techs = [...new Set(bookings.map((b) => (b.technician || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    const since = now - 30 * DAY;
-    const crew = techs.map((t) => ({
-      name: t,
-      cars: inside.filter((b) => b.technician === t && where(b.status) !== "ready"),
-      done30: bookings.filter((b) => b.technician === t && b.completed_at && new Date(b.completed_at).getTime() >= since).length,
-    }));
-    const unassigned = inside.filter((b) => !b.technician && where(b.status) !== "ready");
-    return { pickup, inside, waiting: by("waiting"), working: by("working"), ready: by("ready"), bayMap, loose, techs, crew, unassigned, where };
-  }, [bookings, stages, bays, now]);
+    return { inside, waiting: by("waiting"), working: by("working"), ready: by("ready"), bayMap, loose, pickup, where };
+  }, [bookings, stages, bays]);
 
   const occupied = new Set(d.bayMap.keys());
   const load = Math.min(1, occupied.size / bays);
@@ -145,7 +104,7 @@ export const FloorTab = ({ bookings, stages, packages, settings, onOpen }) => {
     <div className="grid grid-cols-1 gap-8">
       <div>
         <h1 className="display text-white text-[2rem] sm:text-[2.4rem]">Studio floor</h1>
-        <p className="text-[14px] text-[color:var(--ink-3)] mt-1">Every car in the building, its bay and who is on it.</p>
+        <p className="text-[14px] text-[color:var(--ink-3)] mt-1">Every car in the building and the bay it's in.</p>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -184,9 +143,20 @@ export const FloorTab = ({ bookings, stages, packages, settings, onOpen }) => {
                 ) : (
                   <div className="grid gap-5 divide-y divide-white/[0.06]">
                     {cars.map((b, k) => (
-                      <div key={b.id} className={k ? "pt-5" : ""}>
-                        <CarCard b={b} pkg={byId[b.package_id]} stages={stages} techs={d.techs} onOpen={onOpen} />
-                        <div className="mt-3 flex justify-end"><BaySelect b={b} bays={bays} occupied={occupied} label="Move to bay" /></div>
+                      <div key={b.id} className={`grid gap-3 ${k ? "pt-5" : ""}`}>
+                        <button type="button" onClick={() => onOpen?.(b)} className="text-left min-w-0">
+                          <div className="flex items-baseline gap-2 min-w-0">
+                            <span className="text-white font-semibold tnum truncate">{b.vehicle_reg}</span>
+                            <span className="text-[13px] text-[color:var(--ink-3)] truncate">{b.customer_name}</span>
+                          </div>
+                          <div className="text-[14px] text-[color:var(--ink-2)] truncate">{carOf(b)}{byId[b.package_id] ? ` · ${byId[b.package_id].name}` : ""}</div>
+                        </button>
+                        <Progress stages={stages} b={b} />
+                        <StageStepper b={b} stages={stages} />
+                        <div className="flex items-center justify-between gap-2">
+                          {d.where(b.status) === "ready" ? <InvoiceButtons b={b} ctx={ctx} compact /> : <span />}
+                          <BaySelect b={b} bays={bays} occupied={occupied} label="Move to bay" />
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -204,18 +174,15 @@ export const FloorTab = ({ bookings, stages, packages, settings, onOpen }) => {
           ) : (
             <ul className="sheet divide-y divide-white/[0.06] overflow-hidden">
               {d.loose.map((b) => (
-                <li key={b.id} className="px-4 py-3 grid gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <button type="button" onClick={() => onOpen?.(b)} className="text-left min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2 min-w-0">
-                        <span className="text-white font-medium tnum truncate">{b.vehicle_reg}</span>
-                        <span className="text-[13px] text-[color:var(--ink-3)] truncate">{carOf(b)}</span>
-                      </div>
-                      <div className="text-[13px] text-[color:var(--ink-2)] truncate">{b.status}</div>
-                    </button>
-                    <BaySelect b={b} bays={bays} occupied={occupied} />
-                  </div>
-                  <TechSelect b={b} techs={d.techs} />
+                <li key={b.id} className="px-4 py-3 flex items-center gap-3 min-w-0">
+                  <button type="button" onClick={() => onOpen?.(b)} className="text-left min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <span className="text-white font-medium tnum truncate">{b.vehicle_reg}</span>
+                      <span className="text-[13px] text-[color:var(--ink-3)] truncate">{carOf(b)}</span>
+                    </div>
+                    <div className="text-[13px] text-[color:var(--ink-2)] truncate">{b.status}</div>
+                  </button>
+                  <BaySelect b={b} bays={bays} occupied={occupied} />
                 </li>
               ))}
             </ul>
@@ -231,52 +198,26 @@ export const FloorTab = ({ bookings, stages, packages, settings, onOpen }) => {
                 const i = stages.findIndex((s) => s.name === b.status);
                 const next = stages[i + 1]?.name;
                 return (
-                  <li key={b.id} className="px-4 py-3 flex items-center gap-3 min-w-0">
-                    <button type="button" onClick={() => onOpen?.(b)} className="text-left min-w-0 flex-1">
+                  <li key={b.id} className="px-4 py-3 grid gap-2.5">
+                    <button type="button" onClick={() => onOpen?.(b)} className="text-left min-w-0">
                       <div className="flex items-baseline gap-2 min-w-0">
                         <span className="text-white font-medium tnum truncate">{b.vehicle_reg}</span>
                         <span className="text-[13px] text-[color:var(--ink-3)] truncate">{b.customer_name}</span>
                       </div>
-                      <div className="text-[13px] text-[color:var(--ink-2)] truncate">{carOf(b)}{b.technician ? ` · ${b.technician}` : ""}</div>
+                      <div className="text-[13px] text-[color:var(--ink-2)] truncate">{carOf(b)}</div>
                     </button>
-                    {next && (
-                      <button type="button" className="chip !min-h-[36px] !text-[13px] shrink-0" onClick={() => patchBooking(b.id, { status: next, bay: null })}
-                        title={`Moves the job to "${next}"`}>
-                        Collected
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <InvoiceButtons b={b} ctx={ctx} compact />
+                      {next && (
+                        <button type="button" className="chip !min-h-[36px] !text-[13px] ml-auto" onClick={() => patchBooking(b.id, { status: next, bay: null })}
+                          title={`Moves the job to "${next}"`}>
+                          Collected
+                        </button>
+                      )}
+                    </div>
                   </li>
                 );
               })}
-            </ul>
-          )}
-        </Section>
-
-      </div>
-
-      <div>
-        <Section title="Technicians" aside={<span className="text-[13px] text-[color:var(--ink-3)]">Jobs finished in the last 30 days</span>}>
-          {d.crew.length === 0 && d.unassigned.length === 0 ? (
-            <div className="sheet p-6 text-[14px] text-[color:var(--ink-3)]">Give a car a technician to see who is working on what.</div>
-          ) : (
-            <ul className="sheet divide-y divide-white/[0.06] overflow-hidden">
-              {d.crew.map((t) => (
-                <li key={t.name} className="px-4 py-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-white font-medium">{t.name}</span>
-                    <span className="text-[13px] text-[color:var(--ink-3)] tnum">{t.done30} finished</span>
-                  </div>
-                  <div className="text-[13px] text-[color:var(--ink-2)] mt-0.5">
-                    {t.cars.length === 0 ? "Free now" : t.cars.map((b) => `${b.vehicle_reg}${b.bay ? ` (bay ${b.bay})` : ""} · ${b.status}`).join("; ")}
-                  </div>
-                </li>
-              ))}
-              {d.unassigned.length > 0 && (
-                <li className="px-4 py-3">
-                  <div className="text-amber-300 font-medium">No technician yet</div>
-                  <div className="text-[13px] text-[color:var(--ink-2)] mt-0.5">{d.unassigned.map((b) => b.vehicle_reg).join(", ")}</div>
-                </li>
-              )}
             </ul>
           )}
         </Section>

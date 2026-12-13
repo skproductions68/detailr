@@ -8,10 +8,12 @@ import {
   LogOut, Droplets, Wind, Sparkles, Trash2, Plus, Save, X, ArrowUp, ArrowDown,
   Car, Package, Tag, ListOrdered, Layers, SlidersHorizontal, LayoutGrid, Settings as Cog,
   CalendarDays, ChevronLeft, ChevronRight, Camera, ImagePlus, Loader2,
-  Sun, Users, ShieldCheck, BarChart3, Warehouse, UserRound,
+  Sun, Users, ShieldCheck, BarChart3, Warehouse, Receipt,
 } from "lucide-react";
 import { TodayTab, CustomersTab, WarrantiesTab, ReportsTab } from "./admin/Ops";
-import { FloorTab } from "./admin/Floor";
+import { FloorTab, StageStepper } from "./admin/Floor";
+import { InvoicesTab, InvoiceButtons } from "./admin/Invoices";
+import { hasInvoice } from "./admin/invoice";
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
@@ -67,7 +69,7 @@ const Btn = ({ children, primary, onClick, danger, className = "", disabled, ico
 // PIPELINE TAB (Kanban)
 // ═══════════════════════════════════════════════════════════
 
-const PipelineTab = ({ bookings, stages, packages, settings, onOpen }) => {
+const PipelineTab = ({ bookings, stages, packages, onOpen }) => {
   const [dropZone, setDropZone] = useState(null);
 
   const stageNames = stages.map((s) => s.name);
@@ -160,22 +162,11 @@ const PipelineTab = ({ bookings, stages, packages, settings, onOpen }) => {
                         {b.customer_name && <div className="text-[13px] text-[color:var(--ink-3)]">{b.customer_name}</div>}
                         <div className="text-[13px] text-[color:var(--ink-3)] tnum mb-2">{b.booking_date}</div>
                         {pkg && <Badge type="neutral">{pkg.name}</Badge>}
-                        {(b.technician || b.bay) && (
-                          <div className="flex items-center gap-1.5 mt-2 text-[13px] text-[color:var(--ink-2)] min-w-0">
-                            <UserRound size={13} className="shrink-0 text-[color:var(--ink-3)]" aria-hidden="true" />
-                            <span className="truncate">{b.technician || "No technician"}{b.bay ? ` · Bay ${b.bay}` : ""}</span>
-                          </div>
-                        )}
+                        {b.bay && <div className="mt-2 text-[13px] text-[color:var(--ink-2)]">Bay {b.bay}</div>}
                       </button>
-                      {(() => {
-                        const i = stageNames.indexOf(b.status);
-                        const next = stageNames[i + 1];
-                        return next ? (
-                          <button type="button" onClick={() => moveBooking(b.id, next)} className="chip !min-h-[34px] !text-[13px] mt-3 w-full justify-center">
-                            Move to {next} <ChevronRight size={14} aria-hidden="true" />
-                          </button>
-                        ) : null;
-                      })()}
+                      <div className="mt-3">
+                        <StageStepper b={b} stages={stages} onMove={(to) => moveBooking(b.id, to)} />
+                      </div>
                     </div>
                   );
                 })}
@@ -1127,7 +1118,7 @@ const PhotosSection = ({ booking, stages }) => {
 };
 
 // Edit modal for a single booking
-const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], currency, bays = 4, technicians = [], onClose }) => {
+const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], addons = [], settings, currency, bays = 4, onClose }) => {
   const [edit, setEdit] = useState(booking);
   const [saving, setSaving] = useState(false);
 
@@ -1163,7 +1154,6 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
         status:         edit.status,
         panels:         edit.panels || [],
         total_price:    Math.max(0, Math.round(Number(edit.total_price) || 0)),
-        technician:     (edit.technician || "").trim() || null,
         bay:            Number(edit.bay) > 0 ? Number(edit.bay) : null,
       })
       .eq("id", booking.id);
@@ -1223,10 +1213,6 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
           <Field label={`Price (${currency || "AED"})${pkg?.price_on_request ? " · quote" : ""}`}>
             <TextInput type="number" inputMode="numeric" min="0" value={edit.total_price ?? ""} onChange={(e) => set("total_price", e.target.value)} className="tnum" />
           </Field>
-          <Field label="Technician">
-            <TextInput list="technician-names" value={edit.technician || ""} onChange={(e) => set("technician", e.target.value)} placeholder="Who is working on it" />
-            <datalist id="technician-names">{technicians.map((t) => <option key={t} value={t} />)}</datalist>
-          </Field>
           <Field label="Bay">
             <select
               value={edit.bay || ""}
@@ -1278,6 +1264,13 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
             ))}
           </div>
         </div>
+
+        {hasInvoice(edit, stages) && (
+          <div className="mt-6 pt-5 border-t border-white/10">
+            <div className="text-[13px] text-[color:var(--ink-2)] mb-3">Invoice</div>
+            <InvoiceButtons b={{ ...booking, total_price: edit.total_price }} ctx={{ packages, addons, panels, settings }} />
+          </div>
+        )}
 
         <PhotosSection booking={booking} stages={stages} />
 
@@ -1472,6 +1465,7 @@ export default function AdminPanel({ shop, onLock }) {
       ["pipeline",  "Jobs",       LayoutGrid],
       ["calendar",  "Calendar",   CalendarDays],
       ["customers", "Customers",  Users],
+      ["invoices",  "Invoices",   Receipt],
       ["warranty",  "Warranties", ShieldCheck],
       ["reports",   "Reports",    BarChart3],
       ["credits",   "Wash credits", ListOrdered],
@@ -1487,7 +1481,7 @@ export default function AdminPanel({ shop, onLock }) {
     ]],
   ];
   const all = groups.flatMap(([, items]) => items);
-  const common = { bookings: shop.bookings, stages: shop.stages, packages: shop.packages, settings: shop.settings, onOpen: setEditing };
+  const common = { bookings: shop.bookings, stages: shop.stages, packages: shop.packages, addons: shop.addons, panels: shop.panels, settings: shop.settings, onOpen: setEditing };
 
   return (
     <div className="min-h-screen">
@@ -1543,6 +1537,7 @@ export default function AdminPanel({ shop, onLock }) {
         <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 lg:py-8 max-w-[1280px]">
           {tab === "today"     && <TodayTab {...common} />}
           {tab === "floor"     && <FloorTab {...common} />}
+          {tab === "invoices"  && <InvoicesTab {...common} />}
           {tab === "customers" && <CustomersTab {...common} />}
           {tab === "warranty"  && <WarrantiesTab {...common} />}
           {tab === "reports"   && <ReportsTab {...common} />}
@@ -1568,7 +1563,8 @@ export default function AdminPanel({ shop, onLock }) {
           vehicles={shop.vehicles}
           currency={shop.settings?.currency}
           bays={Math.max(1, Number(shop.settings?.bays) || 4)}
-          technicians={[...new Set(shop.bookings.map((b) => (b.technician || "").trim()).filter(Boolean))].sort()}
+          addons={shop.addons}
+          settings={shop.settings}
           onClose={() => setEditing(null)}
         />
       )}

@@ -169,7 +169,7 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
             <List>
               {d.inBay.map((b) => (
                 <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
-                  right={<span className="text-[13px] shrink-0 max-w-[45%] text-right"><span className="block text-[color:var(--accent-text)] truncate">{b.status}</span>{(b.technician || b.bay) && <span className="block text-[color:var(--ink-3)] truncate">{[b.technician, b.bay && `Bay ${b.bay}`].filter(Boolean).join(" · ")}</span>}</span>} />
+                  right={<span className="text-[13px] shrink-0 max-w-[45%] text-right"><span className="block text-[color:var(--accent-text)] truncate">{b.status}</span>{b.bay && <span className="block text-[color:var(--ink-3)]">Bay {b.bay}</span>}</span>} />
               ))}
             </List>
           )}
