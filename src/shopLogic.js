@@ -24,6 +24,36 @@ export function finishedStageNames(stages = []) {
   return new Set(i === -1 ? [] : stages.slice(i).map((s) => s.name));
 }
 
+// Where each car is on the studio floor, from its stage.
+//   first stage                       booked, not here yet
+//   second stage (if there's room)    in the building, waiting to start
+//   up to the first final stage       being worked on
+//   first final stage                 done, waiting for the customer
+//   later final stages                collected / closed
+export function floorStatus(stages = []) {
+  const names = stages.map((s) => s.name);
+  const fi = stages.findIndex((s) => s.is_final);
+  const finalIdx = fi === -1 ? names.length : fi;
+  const waitIdx = finalIdx > 2 ? 1 : -1;
+  return (status) => {
+    const i = names.indexOf(status);
+    if (i <= 0) return "booked";
+    if (i === waitIdx) return "waiting";
+    if (i < finalIdx) return "working";
+    if (i === finalIdx) return "ready";
+    return "gone";
+  };
+}
+
+// How far through the work a stage is, 0..1 (booked = 0, ready = 1).
+export function stageProgress(stages = [], status) {
+  const fi = stages.findIndex((s) => s.is_final);
+  const finalIdx = fi === -1 ? stages.length - 1 : fi;
+  const i = stages.findIndex((s) => s.name === status);
+  if (i < 0 || finalIdx <= 0) return 0;
+  return Math.min(1, i / finalIdx);
+}
+
 // Size classes in display order.
 export function sizeClasses(settings) {
   const keys = Object.keys(settings?.size_multipliers || {});

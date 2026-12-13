@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { MessageCircle, Search, Download, ShieldCheck, ChevronRight } from "lucide-react";
 import { formatMoney } from "../currency";
 import { whatsappLink } from "../theme";
-import { finishedStageNames } from "../shopLogic";
+import { finishedStageNames, floorStatus } from "../shopLogic";
 
 // ── Shared helpers ─────────────────────────────────────────
 const DAY = 86400000;
@@ -90,7 +90,9 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
 
   const d = useMemo(() => {
     const open = bookings.filter((b) => !finished.has(b.status));
+    const where = floorStatus(stages);
     const inBay = open.filter((b) => b.status !== firstStage);
+    const baysUsed = new Set(bookings.filter((b) => b.bay && ["waiting", "working", "ready"].includes(where(b.status))).map((b) => b.bay)).size;
     const arriving = open.filter((b) => b.booking_date === today && b.status === firstStage);
     const ready = bookings.filter((b) => stages.find((s) => s.is_final)?.name === b.status);
     const quotes = open.filter((b) => byId[b.package_id]?.price_on_request && !(b.total_price > 0));
@@ -102,11 +104,11 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
     const month = today.slice(0, 7);
     const monthRevenue = bookings.filter((b) => (b.booking_date || "").startsWith(month)).reduce((s, b) => s + (Number(b.total_price) || 0), 0);
     const monthJobs = bookings.filter((b) => (b.booking_date || "").startsWith(month)).length;
-    return { inBay, arriving, ready, quotes, upcoming, overdue, monthRevenue, monthJobs };
+    return { inBay, baysUsed, arriving, ready, quotes, upcoming, overdue, monthRevenue, monthJobs };
   }, [bookings, stages, finished, firstStage, today, byId, now]);
 
-  const bays = settings?.bay_limit || 0;
-  const load = bays ? Math.min(1, d.inBay.length / bays) : 0;
+  const bays = Math.max(1, Number(settings?.bays) || 4);
+  const load = Math.min(1, d.baysUsed / bays);
   const shop = settings?.shop_name || "the studio";
 
   return (
@@ -119,7 +121,7 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="sheet p-4 sm:p-5">
           <div className="text-[13px] text-[color:var(--ink-2)]">Bays in use</div>
-          <div className="text-[28px] font-semibold text-white tnum mt-1">{d.inBay.length}<span className="text-[color:var(--ink-3)] text-[18px]"> / {bays || "—"}</span></div>
+          <div className="text-[28px] font-semibold text-white tnum mt-1">{d.baysUsed}<span className="text-[color:var(--ink-3)] text-[18px]"> / {bays}</span></div>
           <div className="h-1.5 rounded-full bg-white/[0.08] mt-3 overflow-hidden" role="img" aria-label={`${Math.round(load * 100)}% of bays in use`}>
             <div className="h-full rounded-full bg-accent" style={{ width: `${load * 100}%` }} />
           </div>
@@ -162,12 +164,12 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
           )}
         </Section>
 
-        <Section title="In the bays" aside={<span className="text-[13px] text-[color:var(--ink-3)] tnum">{d.inBay.length}</span>}>
+        <Section title="In progress" aside={<span className="text-[13px] text-[color:var(--ink-3)] tnum">{d.inBay.length}</span>}>
           {d.inBay.length === 0 ? <Empty>No cars in progress.</Empty> : (
             <List>
               {d.inBay.map((b) => (
                 <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
-                  right={<span className="text-[13px] text-[color:var(--accent-text)] shrink-0 max-w-[40%] truncate">{b.status}</span>} />
+                  right={<span className="text-[13px] shrink-0 max-w-[45%] text-right"><span className="block text-[color:var(--accent-text)] truncate">{b.status}</span>{(b.technician || b.bay) && <span className="block text-[color:var(--ink-3)] truncate">{[b.technician, b.bay && `Bay ${b.bay}`].filter(Boolean).join(" · ")}</span>}</span>} />
               ))}
             </List>
           )}

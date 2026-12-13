@@ -8,9 +8,10 @@ import {
   LogOut, Droplets, Wind, Sparkles, Trash2, Plus, Save, X, ArrowUp, ArrowDown,
   Car, Package, Tag, ListOrdered, Layers, SlidersHorizontal, LayoutGrid, Settings as Cog,
   CalendarDays, ChevronLeft, ChevronRight, Camera, ImagePlus, Loader2,
-  Sun, Users, ShieldCheck, BarChart3,
+  Sun, Users, ShieldCheck, BarChart3, Warehouse, UserRound,
 } from "lucide-react";
 import { TodayTab, CustomersTab, WarrantiesTab, ReportsTab } from "./admin/Ops";
+import { FloorTab } from "./admin/Floor";
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
@@ -159,6 +160,12 @@ const PipelineTab = ({ bookings, stages, packages, settings, onOpen }) => {
                         {b.customer_name && <div className="text-[13px] text-[color:var(--ink-3)]">{b.customer_name}</div>}
                         <div className="text-[13px] text-[color:var(--ink-3)] tnum mb-2">{b.booking_date}</div>
                         {pkg && <Badge type="neutral">{pkg.name}</Badge>}
+                        {(b.technician || b.bay) && (
+                          <div className="flex items-center gap-1.5 mt-2 text-[13px] text-[color:var(--ink-2)] min-w-0">
+                            <UserRound size={13} className="shrink-0 text-[color:var(--ink-3)]" aria-hidden="true" />
+                            <span className="truncate">{b.technician || "No technician"}{b.bay ? ` · Bay ${b.bay}` : ""}</span>
+                          </div>
+                        )}
                       </button>
                       {(() => {
                         const i = stageNames.indexOf(b.status);
@@ -866,6 +873,7 @@ const SettingsTab = ({ settings }) => {
         contact_email: edit.contact_email,
         currency: edit.currency,
         bay_limit: edit.bay_limit,
+        bays: Math.max(1, Math.min(50, Number(edit.bays) || 4)),
         size_multipliers: edit.size_multipliers,
         logo_url: edit.logo_url || "",
         theme: edit.theme || {},
@@ -944,9 +952,14 @@ const SettingsTab = ({ settings }) => {
 
       <div className="border border-white/10 p-5 mb-5">
         <h4 className="text-white text-sm uppercase tracking-wider mb-4">Capacity</h4>
-        <Field label="Bay Limit (max bookings per day)">
-          <NumInput value={edit.bay_limit} onChange={(e) => setEdit({ ...edit, bay_limit: Number(e.target.value) })} className="md:w-32" />
-        </Field>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Working bays in the studio">
+            <NumInput min="1" max="50" value={edit.bays ?? 4} onChange={(e) => setEdit({ ...edit, bays: Number(e.target.value) })} className="md:w-32" />
+          </Field>
+          <Field label="Most bookings per day (customers can't pick a full day)">
+            <NumInput value={edit.bay_limit} onChange={(e) => setEdit({ ...edit, bay_limit: Number(e.target.value) })} className="md:w-32" />
+          </Field>
+        </div>
       </div>
 
       <div className="border border-white/10 p-5 mb-5">
@@ -1114,7 +1127,7 @@ const PhotosSection = ({ booking, stages }) => {
 };
 
 // Edit modal for a single booking
-const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], currency, onClose }) => {
+const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], currency, bays = 4, technicians = [], onClose }) => {
   const [edit, setEdit] = useState(booking);
   const [saving, setSaving] = useState(false);
 
@@ -1150,6 +1163,8 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
         status:         edit.status,
         panels:         edit.panels || [],
         total_price:    Math.max(0, Math.round(Number(edit.total_price) || 0)),
+        technician:     (edit.technician || "").trim() || null,
+        bay:            Number(edit.bay) > 0 ? Number(edit.bay) : null,
       })
       .eq("id", booking.id);
     setSaving(false);
@@ -1207,6 +1222,20 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
           </Field>
           <Field label={`Price (${currency || "AED"})${pkg?.price_on_request ? " · quote" : ""}`}>
             <TextInput type="number" inputMode="numeric" min="0" value={edit.total_price ?? ""} onChange={(e) => set("total_price", e.target.value)} className="tnum" />
+          </Field>
+          <Field label="Technician">
+            <TextInput list="technician-names" value={edit.technician || ""} onChange={(e) => set("technician", e.target.value)} placeholder="Who is working on it" />
+            <datalist id="technician-names">{technicians.map((t) => <option key={t} value={t} />)}</datalist>
+          </Field>
+          <Field label="Bay">
+            <select
+              value={edit.bay || ""}
+              onChange={(e) => set("bay", e.target.value)}
+              className="w-full bg-black border border-white/15 text-white px-3 py-2 text-sm focus:outline-none focus:border-white"
+            >
+              <option value="">Not in a bay</option>
+              {Array.from({ length: bays }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Bay {n}</option>)}
+            </select>
           </Field>
         </div>
 
@@ -1439,6 +1468,7 @@ export default function AdminPanel({ shop, onLock }) {
   const groups = [
     ["Run the studio", [
       ["today",     "Today",      Sun],
+      ["floor",     "Studio floor", Warehouse],
       ["pipeline",  "Jobs",       LayoutGrid],
       ["calendar",  "Calendar",   CalendarDays],
       ["customers", "Customers",  Users],
@@ -1512,6 +1542,7 @@ export default function AdminPanel({ shop, onLock }) {
 
         <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 lg:py-8 max-w-[1280px]">
           {tab === "today"     && <TodayTab {...common} />}
+          {tab === "floor"     && <FloorTab {...common} />}
           {tab === "customers" && <CustomersTab {...common} />}
           {tab === "warranty"  && <WarrantiesTab {...common} />}
           {tab === "reports"   && <ReportsTab {...common} />}
@@ -1536,6 +1567,8 @@ export default function AdminPanel({ shop, onLock }) {
           panels={shop.panels}
           vehicles={shop.vehicles}
           currency={shop.settings?.currency}
+          bays={Math.max(1, Number(shop.settings?.bays) || 4)}
+          technicians={[...new Set(shop.bookings.map((b) => (b.technician || "").trim()).filter(Boolean))].sort()}
           onClose={() => setEditing(null)}
         />
       )}
