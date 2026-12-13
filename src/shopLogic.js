@@ -51,5 +51,43 @@ export function meshBridge(panels = [], selected = []) {
 
 export const panelLabel = (p) => p?.label || p?.id || "";
 
+// Body types the 3D car can draw. `vehicles.body_type` stores the key.
+export const BODY_TYPES = [
+  { id: "sedan", label: "Sedan" },
+  { id: "suv", label: "SUV" },
+  { id: "large_suv", label: "Large SUV" },
+  { id: "pickup", label: "Pickup" },
+  { id: "coupe", label: "Coupe" },
+  { id: "hatchback", label: "Hatchback" },
+  { id: "van", label: "Van" },
+];
+
+export function normalizeBodyType(t) {
+  const k = String(t || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+  if (k === "large" || k === "largesuv" || k === "4x4") return "large_suv";
+  if (k === "truck") return "pickup";
+  if (k === "hatch") return "hatchback";
+  return BODY_TYPES.some((b) => b.id === k) ? k : "sedan";
+}
+
+// Surfaces of the 3D car a panel can be linked to (panels.mesh_id).
+export const MESH_LABELS = {
+  "Bonnet": "Hood",
+  "Front Bumper": "Front bumper",
+  "Front Fenders": "Front fenders",
+  "Headlights": "Headlights",
+  "Side Mirrors": "Mirrors",
+  "Pillar": "Pillars",
+  "Roof": "Roof",
+  "All Doors": "Doors",
+  "Rocker Panels": "Rocker panels",
+  "Rear Fenders": "Rear quarters",
+  "Trunk": "Boot / tailgate",
+  "Rear Bumper": "Rear bumper",
+  "Taillights": "Taillights",
+  "Spoiler": "Spoiler",
+};
+export const MESH_IDS = Object.keys(MESH_LABELS);
+
 // Stage media can be a photo or a short video clip.
 export const isVideo = (url) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url || "");

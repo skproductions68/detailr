@@ -1,257 +1,152 @@
 // BookingFlow.jsx
-// 4-step booking wizard. Ported from the legacy single-tenant version
-// but reads its config (vehicles / packages / addons / panels / multipliers)
-// from props (i.e. the DB) instead of hardcoded constants.
+// Four-step booking: car → service → panels & extras → confirm.
+// Config (vehicles, packages, add-ons, panels, size prices) comes from the
+// database through props; create_booking() prices and saves it server-side.
 
-import { useState, useMemo, useRef, useEffect, lazy, Suspense } from "react";
-import {
-  Car, CheckCircle, Droplets, Wind, Sparkles, Search, ChevronDown,
-  AlertTriangle, Info, Phone, User,
-} from "lucide-react";
+import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import { ArrowLeft, ArrowRight, Check, Pencil } from "lucide-react";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
 import { formatMoney } from "./currency";
 import { supabase } from "./supabase";
-import { packagePrice, meshBridge, panelLabel } from "./shopLogic";
+import { packagePrice, meshBridge, panelLabel, sizeClasses, BODY_TYPES, normalizeBodyType } from "./shopLogic";
+
 const Car3D = lazy(() => import("./Car3D"));
+gsap.registerPlugin(useGSAP);
 
-// ── Utilities ──────────────────────────────────────────────
+const STEPS = ["Car", "Service", "Panels", "Confirm"];
+const OTHER = "__other__";
 
-// Group flat vehicles array into { Make: [{model,size,body_type},...] }
 const groupVehicles = (vehicles) =>
   vehicles.reduce((acc, v) => {
-    (acc[v.make] = acc[v.make] || []).push({ model: v.model, size: v.size, body_type: v.body_type || "sedan" });
+    (acc[v.make] = acc[v.make] || []).push({ model: v.model, size: v.size, body_type: normalizeBodyType(v.body_type) });
     return acc;
   }, {});
 
-// ── Shared UI bits ─────────────────────────────────────────
-const Card = ({ children, className = "", onClick, selected }) => (
-  <div
-    onClick={onClick}
-    className={`p-6 rounded-none border transition-all duration-300 ${
-      selected
-        ? "bg-white text-black border-white shadow-[0_0_28px_rgba(255,255,255,0.14)]"
-        : "glass text-gray-300 hover:border-white/30 hover:bg-white/5 hover:-translate-y-0.5"
-    } ${className}`}
-  >
+const todayISO = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+};
+const addDays = (iso, n) => {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+
+// ── Small parts ────────────────────────────────────────────
+
+const Field = ({ id, label, error, hint, children }) => (
+  <div>
+    <label htmlFor={id} className="field-label">{label}</label>
     {children}
+    {hint && !error && <p className="text-[13px] text-[color:var(--ink-3)] mt-1.5">{hint}</p>}
+    {error && <p id={`${id}-err`} className="field-error" role="alert">{error}</p>}
   </div>
 );
 
-const Btn = ({ children, primary, onClick, className = "", disabled, danger }) => (
-  <button
-    onClick={onClick}
-    disabled={disabled}
-    className={`px-6 py-3 font-medium text-sm tracking-wider uppercase transition-all ${
-      danger
-        ? "bg-red-900/20 border border-red-800 text-red-500 cursor-not-allowed"
-        : primary
-        ? "bg-white text-black hover:bg-gray-200 disabled:bg-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed"
-        : "bg-transparent border border-white/20 text-white hover:border-white disabled:opacity-40 disabled:cursor-not-allowed"
-    } ${className}`}
-  >
-    {children}
-  </button>
+const StepRail = ({ step, labels, onJump }) => (
+  <ol className="flex gap-1.5 sm:gap-2" aria-label="Booking steps">
+    {labels.map((label, i) => {
+      const n = i + 1;
+      const state = n === step ? "now" : n < step ? "done" : "next";
+      return (
+        <li key={label} className="flex-1 min-w-0">
+          <button
+            type="button"
+            disabled={n >= step}
+            onClick={() => onJump(n)}
+            aria-current={state === "now" ? "step" : undefined}
+            className="w-full text-left group disabled:cursor-default"
+          >
+            <span className={`block h-[3px] rounded-full transition-colors duration-300 ${state === "next" ? "bg-white/10" : "bg-accent"}`} />
+            <span className={`mt-2 block truncate text-[13px] ${state === "now" ? "text-white font-medium" : state === "done" ? "text-[color:var(--ink-2)] group-hover:text-white" : "text-[color:var(--ink-3)]"}`}>
+              <span className="tnum">{n}</span> {label}
+            </span>
+          </button>
+        </li>
+      );
+    })}
+  </ol>
 );
 
-const RatingBar = ({ value, max = 3, inverted = false }) => (
-  <div className="flex gap-1">
-    {Array.from({ length: max }).map((_, i) => (
-      <div
-        key={i}
-        className={`h-1 flex-1 rounded-full ${
-          i < value
-            ? inverted ? "bg-black/60" : "bg-white"
-            : inverted ? "bg-black/10" : "bg-white/10"
-        }`}
-      />
-    ))}
-  </div>
-);
-
-const SearchableDropdown = ({ options, value, onChange, placeholder, disabled }) => {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const ref = useRef(null);
-
-  useEffect(() => {
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
-
-  const filtered = options.filter((o) => o.toLowerCase().includes(q.toLowerCase()));
-
+const SpecLine = ({ items }) => {
+  const list = items.filter(Boolean);
+  if (!list.length) return null;
   return (
-    <div className="relative" ref={ref}>
-      <div
-        onClick={() => !disabled && setOpen(!open)}
-        className={`w-full bg-black border-b ${
-          disabled ? "border-white/5 text-gray-600 cursor-not-allowed" : "border-white/20 text-white cursor-pointer hover:border-white"
-        } py-3 flex justify-between items-center text-lg transition-colors`}
-      >
-        <span className={value ? "text-white" : "text-gray-500"}>{value || placeholder}</span>
-        <ChevronDown size={16} className={`transition-transform flex-shrink-0 ${open ? "rotate-180" : ""}`} />
-      </div>
-      {open && (
-        <div className="absolute z-50 w-full mt-1 bg-neutral-900 border border-white/20 shadow-2xl max-h-60 overflow-y-auto">
-          <div className="p-2 sticky top-0 bg-neutral-900 border-b border-white/10">
-            <div className="flex items-center gap-2 px-2 py-1 bg-black border border-white/10">
-              <Search size={14} className="text-gray-500 flex-shrink-0" />
-              <input
-                autoFocus
-                className="w-full bg-transparent text-white text-sm focus:outline-none placeholder-gray-600"
-                placeholder="Search..."
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </div>
-          </div>
-          {filtered.length > 0 ? (
-            filtered.map((o) => (
-              <div
-                key={o}
-                onClick={() => { onChange(o); setQ(""); setOpen(false); }}
-                className="px-4 py-3 text-sm text-gray-300 hover:bg-white hover:text-black cursor-pointer transition-colors"
-              >
-                {o}
-              </div>
-            ))
-          ) : (
-            <div className="px-4 py-3 text-xs text-gray-500">No results found</div>
-          )}
-        </div>
-      )}
-    </div>
+    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-[color:var(--ink-3)]">
+      {list.map((t) => <li key={t}>{t}</li>)}
+    </ul>
   );
 };
 
-// ── Car blueprint with DB-driven panels ────────────────────
-const CarBlueprintViewer = ({ panels, selectedPanels, onToggle }) => (
-  <div className="bg-black p-4 border border-white/5 relative">
-    <div className="absolute top-3 left-3 z-10 pointer-events-none">
-      <span className="text-[10px] text-gray-600 font-mono border border-white/8 px-2 py-0.5">
-        TOP-DOWN SCHEMATIC
-      </span>
-    </div>
-    <svg width="0" height="0">
-      <defs>
-        <radialGradient id="selGrad" cx="50%" cy="50%" r="70%">
-          <stop offset="0%" stopColor="white" stopOpacity="1" />
-          <stop offset="100%" stopColor="#ccc" stopOpacity="0.9" />
-        </radialGradient>
-      </defs>
-    </svg>
-    <svg viewBox="60 40 790 460" className="w-full h-auto">
-      {/* Decorative chassis lines */}
-      <rect x="370" y="48" width="160" height="20" fill="#0d0d0d" stroke="rgba(255,255,255,0.04)" strokeWidth="0.5" />
-      <rect x="372" y="472" width="156" height="18" fill="#0d0d0d" stroke="rgba(255,255,255,0.04)" strokeWidth="0.5" />
-      <line x1="310" y1="68" x2="310" y2="478" stroke="rgba(255,255,255,0.03)" strokeWidth="0.5" />
-      <line x1="590" y1="68" x2="590" y2="478" stroke="rgba(255,255,255,0.03)" strokeWidth="0.5" />
-      {panels.map((panel) => {
-        const sel = selectedPanels.includes(panel.id);
-        return (
-          <path
-            key={panel.id}
-            d={panel.svg_path}
-            onClick={() => onToggle(panel.id)}
-            style={{
-              fill: sel ? "url(#selGrad)" : "#111",
-              stroke: sel ? "white" : "rgba(255,255,255,0.13)",
-              strokeWidth: sel ? 1 : 0.5,
-              cursor: "pointer",
-              transition: "fill 0.25s ease",
-            }}
-          />
-        );
-      })}
-    </svg>
-    <p className="text-[10px] text-gray-700 text-center mt-1 uppercase tracking-widest">
-      {selectedPanels.length} zone{selectedPanels.length !== 1 ? "s" : ""} selected
-    </p>
-  </div>
-);
-
-// ═══════════════════════════════════════════════════════════
-// MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════
 
-export default function BookingFlow({ shop, onSubmit }) {
+export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const { packages, addons, vehicles, panels, settings } = shop;
+  const fmt = (n) => formatMoney(n, settings?.currency);
+  const sizeMultipliers = useMemo(() => settings?.size_multipliers || { Sedan: 1 }, [settings]);
+  const sizes = useMemo(() => {
+    const s = sizeClasses(settings);
+    return s.length ? s : ["Sedan", "SUV", "Large SUV"];
+  }, [settings]);
+  const vehicleDB = useMemo(() => groupVehicles(vehicles), [vehicles]);
+  const makes = useMemo(() => Object.keys(vehicleDB).sort(), [vehicleDB]);
 
-  // Dates already at the bay limit (the database only reveals dates, never bookings)
   const [fullDates, setFullDates] = useState([]);
   useEffect(() => {
     let active = true;
-    supabase.rpc("full_dates").then(({ data }) => {
-      if (active) setFullDates((data || []).map(String));
-    });
+    supabase.rpc("full_dates").then(({ data }) => { if (active) setFullDates((data || []).map(String)); });
     return () => { active = false; };
   }, []);
 
-  const sizeMultipliers = useMemo(
-    () => settings?.size_multipliers || { Sedan: 1 },
-    [settings]
-  );
-  const fmt = (n) => formatMoney(n, settings?.currency);
-
-  const vehicleDB = useMemo(() => groupVehicles(vehicles), [vehicles]);
-
   const [step, setStep] = useState(1);
+  const [dir, setDir] = useState(1);
   const [submitting, setSubmitting] = useState(false);
-  const [carView, setCarView] = useState("3d"); // "3d" | "2d"
-  const [form, setForm] = useState({
+  const [errors, setErrors] = useState({});
+  const [unlisted, setUnlisted] = useState(false);
+  const [form, setForm] = useState(() => ({
     customer: { name: "", phone: "" },
-    vehicle: { make: "", model: "", year: "", reg: "", size: "Sedan", body_type: "sedan" },
+    vehicle: { make: "", model: "", year: "", reg: "", size: sizes[0] || "Sedan", body_type: "sedan" },
     packageId: null,
-    panels: [],
+    panels: initialPanels.filter((id) => panels.some((p) => p.id === id)),
     addons: [],
     date: "",
-  });
+  }));
 
-  const setVehicleField = (field, value) => {
-    const nv = { ...form.vehicle, [field]: value };
-    if (field === "make")  { nv.model = ""; nv.size = "Sedan"; nv.body_type = "sedan"; }
-    if (field === "model") {
-      const v = vehicleDB[nv.make]?.find((x) => x.model === value);
-      if (v) { nv.size = v.size; nv.body_type = v.body_type || "sedan"; }
-    }
-    setForm({ ...form, vehicle: nv });
+  const go = (n) => {
+    setDir(n > step ? 1 : -1);
+    setStep(n);
+    setErrors({});
+    window.scrollTo({ top: 0 });
   };
 
-  const togglePanel = (p) =>
-    setForm((f) => ({
-      ...f,
-      panels: f.panels.includes(p) ? f.panels.filter((x) => x !== p) : [...f.panels, p],
-    }));
+  const stepRef = useRef(null);
+  useGSAP(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    gsap.fromTo(stepRef.current, { opacity: 0, x: 18 * dir }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" });
+  }, { dependencies: [step] });
 
-  const allPanelsSelected = panels.length > 0 && form.panels.length >= panels.length;
-  const toggleAllPanels = () =>
-    setForm((f) => ({
-      ...f,
-      panels: allPanelsSelected ? [] : panels.map((p) => p.id),
-    }));
-
-  const toggleAddon = (id) =>
-    setForm((f) => ({
-      ...f,
-      addons: f.addons.includes(id) ? f.addons.filter((x) => x !== id) : [...f.addons, id],
-    }));
+  const setVehicle = (patch) => setForm((f) => ({ ...f, vehicle: { ...f.vehicle, ...patch } }));
+  const pickMake = (make) => {
+    if (make === OTHER) { setUnlisted(true); setVehicle({ make: "", model: "" }); return; }
+    setUnlisted(false);
+    setVehicle({ make, model: "" });
+  };
+  const pickModel = (model) => {
+    const v = vehicleDB[form.vehicle.make]?.find((x) => x.model === model);
+    setVehicle({ model, ...(v ? { size: v.size, body_type: v.body_type } : {}) });
+  };
 
   const pkg = packages.find((p) => p.id === form.packageId);
-
-  // Package categories (PPF, Ceramic, Tint, Detailing …) in catalogue order
-  const categories = useMemo(
-    () => [...new Set(packages.map((p) => p.category || "Packages"))],
-    [packages]
-  );
+  const categories = useMemo(() => [...new Set(packages.map((p) => p.category || "Packages"))], [packages]);
   const [category, setCategory] = useState(null);
   const activeCategory = categories.includes(category) ? category : categories[0];
   const categoryPackages = packages.filter((p) => (p.category || "Packages") === activeCategory);
 
   const pricing = useMemo(() => {
-    const add = form.addons.reduce(
-      (acc, id) => acc + (addons.find((a) => a.id === id)?.price || 0),
-      0
-    );
+    const add = form.addons.reduce((acc, id) => acc + (Number(addons.find((a) => a.id === id)?.price) || 0), 0);
     if (!pkg) return { pkgPrice: 0, onRequest: false, addons: add, total: add };
     const price = packagePrice(pkg, form.vehicle.size, sizeMultipliers);
     return { pkgPrice: price, onRequest: price === null, addons: add, total: (price || 0) + add };
@@ -259,462 +154,348 @@ export default function BookingFlow({ shop, onSubmit }) {
 
   const usesPanels = !!pkg?.panel_select && panels.length > 0;
   const bridge = meshBridge(panels, form.panels);
-  const svgPanels = panels.filter((p) => p.svg_path);
+  const meshLabels = useMemo(() => {
+    const m = {};
+    panels.forEach((p) => { if (p.mesh_id) (m[p.mesh_id] = m[p.mesh_id] || []).push(panelLabel(p)); });
+    return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.join(" + ")]));
+  }, [panels]);
+  const togglePanel = (id) => setForm((f) => ({ ...f, panels: f.panels.includes(id) ? f.panels.filter((x) => x !== id) : [...f.panels, id] }));
+  const allPanels = panels.length > 0 && panels.every((p) => form.panels.includes(p.id));
+  const toggleAddon = (id) => setForm((f) => ({ ...f, addons: f.addons.includes(id) ? f.addons.filter((x) => x !== id) : [...f.addons, id] }));
 
   const isFull = !!form.date && fullDates.includes(form.date);
+  const today = todayISO();
+  const days = useMemo(() => Array.from({ length: 21 }, (_, i) => addDays(today, i + 1)), [today]);
 
-  const canGo2 = form.vehicle.make && form.vehicle.model && form.vehicle.reg;
-  const canSubmit = form.date && form.packageId && !isFull && form.customer.name && form.customer.phone;
+  // ── Validation per step ──
+  const validate = (n) => {
+    const e = {};
+    if (n === 1) {
+      if (!form.vehicle.make.trim()) e.make = "Choose the make of your car.";
+      if (!form.vehicle.model.trim()) e.model = "Choose the model.";
+      if (!form.vehicle.reg.trim()) e.reg = "Enter your registration plate.";
+    }
+    if (n === 2 && !form.packageId) e.pkg = "Choose a service to continue.";
+    if (n === 4) {
+      if (!form.date) e.date = "Choose a day.";
+      else if (isFull) e.date = "That day is fully booked. Pick another.";
+      if (!form.customer.name.trim()) e.name = "Enter your name.";
+      if (form.customer.phone.replace(/\D/g, "").length < 7) e.phone = "Enter a mobile number we can reach on WhatsApp.";
+    }
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const next = async () => {
+    if (!validate(step)) return;
+    if (step < 4) { go(step + 1); return; }
+    if (submitting) return;
+    setSubmitting(true);
+    await onSubmit(form);
+    setSubmitting(false);
+  };
+
+  const totalText = !pkg
+    ? null
+    : pricing.onRequest
+      ? pricing.addons > 0 ? `${fmt(pricing.addons)} + quote` : "Quote on WhatsApp"
+      : fmt(pricing.total);
+
+  const rail = ["Car", "Service", usesPanels ? "Panels" : "Extras", "Confirm"];
+  const carLabel = [form.vehicle.year, form.vehicle.make, form.vehicle.model].filter(Boolean).join(" ");
+  const dateLabel = form.date ? new Date(form.date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) : "";
 
   return (
-    <div className="max-w-4xl mx-auto pt-20 px-6 pb-24">
-      {/* Header */}
-      <div className="flex justify-between items-end mb-12">
-        <div>
-          <h1 className="display text-3xl text-white mb-1">BOOK A STUDIO SESSION</h1>
-          <p className="text-gray-500 text-[11px] tracking-widest uppercase">
-            {settings?.tagline || "Paint Protection Film"}
-          </p>
-        </div>
-        <div className="flex gap-1.5">
-          {[1, 2, 3, 4].map((s) => (
-            <div key={s} className={`h-0.5 w-10 transition-all ${s === step ? "bg-accent" : s < step ? "bg-white" : "bg-white/10"}`} />
-          ))}
-        </div>
-      </div>
+    <div className="max-w-5xl mx-auto px-5 sm:px-8 pt-4 sm:pt-8 pb-40">
+      <h1 className="sr-only">Book a session</h1>
+      <StepRail step={step} labels={rail} onJump={go} />
 
-      {/* Animated step container — remounts (and fades) on step change */}
-      <div key={step} className="step-anim">
+      <div ref={stepRef} className="mt-8 sm:mt-10">
+        {/* ── 1. Car ─────────────────────────────── */}
+        {step === 1 && (
+          <section aria-labelledby="s1">
+            <h2 id="s1" className="display text-white text-[clamp(2rem,6vw,3rem)]">Your car</h2>
+            <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">We price by size, so this sets the price of every package.</p>
 
-      {/* STEP 1: Vehicle */}
-      {step === 1 && (
-        <div>
-          <h2 className="text-lg text-white mb-6 font-light">Vehicle Identity</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-            <div className="space-y-2">
-              <label className="text-[11px] uppercase text-gray-500 tracking-wider">Manufacturer</label>
-              <SearchableDropdown
-                placeholder="Select Make"
-                options={Object.keys(vehicleDB)}
-                value={form.vehicle.make}
-                onChange={(v) => setVehicleField("make", v)}
-              />
+            <div className="mt-8 grid sm:grid-cols-2 gap-5 max-w-3xl">
+              <Field id="make" label="Make" error={errors.make}>
+                <select id="make" className="field" value={unlisted ? OTHER : form.vehicle.make} onChange={(e) => pickMake(e.target.value)} aria-invalid={!!errors.make}>
+                  <option value="">Choose make</option>
+                  {makes.map((m) => <option key={m} value={m}>{m}</option>)}
+                  <option value={OTHER}>My car isn't listed</option>
+                </select>
+              </Field>
+              {unlisted ? (
+                <Field id="make-free" label="Make and model" error={errors.model || errors.make}>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input id="make-free" className="field" placeholder="Make" value={form.vehicle.make} onChange={(e) => setVehicle({ make: e.target.value })} />
+                    <input className="field" placeholder="Model" aria-label="Model" value={form.vehicle.model} onChange={(e) => setVehicle({ model: e.target.value })} />
+                  </div>
+                </Field>
+              ) : (
+                <Field id="model" label="Model" error={errors.model}>
+                  <select id="model" className="field" disabled={!form.vehicle.make} value={form.vehicle.model} onChange={(e) => pickModel(e.target.value)} aria-invalid={!!errors.model}>
+                    <option value="">{form.vehicle.make ? "Choose model" : "Choose a make first"}</option>
+                    {(vehicleDB[form.vehicle.make] || []).map((v) => <option key={v.model} value={v.model}>{v.model}</option>)}
+                  </select>
+                </Field>
+              )}
+              <Field id="year" label="Year (optional)">
+                <input id="year" className="field tnum" inputMode="numeric" maxLength={4} placeholder="2024" value={form.vehicle.year} onChange={(e) => setVehicle({ year: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
+              </Field>
+              <Field id="reg" label="Registration plate" error={errors.reg}>
+                <input id="reg" className="field font-mono tracking-wider uppercase" autoCapitalize="characters" placeholder="A 12345" value={form.vehicle.reg} onChange={(e) => setVehicle({ reg: e.target.value.toUpperCase() })} aria-invalid={!!errors.reg} />
+              </Field>
             </div>
-            <div className="space-y-2">
-              <label className="text-[11px] uppercase text-gray-500 tracking-wider">Model</label>
-              <SearchableDropdown
-                placeholder="Select Model"
-                disabled={!form.vehicle.make}
-                options={form.vehicle.make ? vehicleDB[form.vehicle.make].map((v) => v.model) : []}
-                value={form.vehicle.model}
-                onChange={(v) => setVehicleField("model", v)}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-[11px] uppercase text-gray-500 tracking-wider">Year</label>
-              <input
-                value={form.vehicle.year}
-                onChange={(e) => setVehicleField("year", e.target.value)}
-                type="number"
-                placeholder="YYYY"
-                className="w-full bg-transparent border-b border-white/20 text-white py-3 focus:outline-none focus:border-white transition-colors text-lg"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-[11px] uppercase text-gray-500 tracking-wider">Registration Number</label>
-              <input
-                value={form.vehicle.reg}
-                onChange={(e) => setVehicleField("reg", e.target.value.toUpperCase())}
-                placeholder="ABC-123"
-                className="w-full bg-transparent border-b border-white/20 text-white py-3 focus:outline-none focus:border-white transition-colors text-lg uppercase font-mono"
-              />
-            </div>
-          </div>
 
-          {form.vehicle.model && (
-            <div className="p-4 bg-white/5 border border-white/8 flex items-center justify-between mb-8">
-              <div className="text-sm text-gray-400 flex items-center gap-2">
-                <Car size={14} /> Detected size class
+            {unlisted && (
+              <div className="mt-8 max-w-3xl grid gap-5">
+                <div>
+                  <p className="field-label">Size</p>
+                  <div className="flex flex-wrap gap-2">
+                    {sizes.map((s) => (
+                      <button key={s} type="button" className="chip" aria-pressed={form.vehicle.size === s} onClick={() => setVehicle({ size: s })}>{s}</button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="field-label">Body</p>
+                  <div className="flex flex-wrap gap-2">
+                    {BODY_TYPES.map((b) => (
+                      <button key={b.id} type="button" className="chip" aria-pressed={form.vehicle.body_type === b.id} onClick={() => setVehicle({ body_type: b.id })}>{b.label}</button>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <span className="text-white font-mono text-sm">
-                {form.vehicle.size} · {sizeMultipliers[form.vehicle.size] || 1}× rate
-              </span>
-            </div>
-          )}
+            )}
 
-          <div className="flex justify-end">
-            <Btn primary disabled={!canGo2} onClick={() => setStep(2)}>Next →</Btn>
-          </div>
-        </div>
-      )}
+            {form.vehicle.model && !unlisted && (
+              <p className="mt-6 text-[15px] text-[color:var(--ink-2)]">
+                Priced as <span className="text-white font-medium">{form.vehicle.size}</span>
+              </p>
+            )}
+          </section>
+        )}
 
-      {/* STEP 2: Package */}
-      {step === 2 && (
-        <div>
-          <h2 className="text-lg text-white mb-6 font-light">Choose a Service</h2>
+        {/* ── 2. Service ─────────────────────────── */}
+        {step === 2 && (
+          <section aria-labelledby="s2">
+            <h2 id="s2" className="display text-white text-[clamp(2rem,6vw,3rem)]">Choose a service</h2>
+            <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Prices shown for your {form.vehicle.size}.</p>
 
-          {packages.length === 0 ? (
-            <div className="border border-white/10 p-12 text-center text-gray-500 mb-8">
-              No packages configured yet. Ask the studio admin to add packages in Studio Admin → Packages.
-            </div>
-          ) : (
-            <>
-              {/* Category tabs */}
-              {categories.length > 1 && (
-                <div className="flex gap-1.5 overflow-x-auto pb-2 mb-6 -mx-1 px-1">
-                  {categories.map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => setCategory(c)}
-                      className={`px-4 py-2 text-[11px] uppercase tracking-widest font-mono border whitespace-nowrap transition-colors ${
-                        c === activeCategory
-                          ? "bg-white text-black border-white"
-                          : "border-white/15 text-gray-400 hover:text-white hover:border-white/40"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              )}
+            {categories.length > 1 && (
+              <div className="mt-6 -mx-5 px-5 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Service type">
+                {categories.map((c) => (
+                  <button key={c} type="button" className="chip shrink-0" aria-pressed={c === activeCategory} onClick={() => setCategory(c)}>{c}</button>
+                ))}
+              </div>
+            )}
 
-              {/* Film spec comparison: only for small sets of film packages */}
-              {categoryPackages.length > 1 && categoryPackages.length <= 4 &&
-                categoryPackages.every((p) => p.microns) && (
-                <div className="overflow-x-auto mb-8 glass hidden md:block">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-white/5">
-                      <tr>
-                        <th className="p-4 text-[11px] text-gray-500 uppercase tracking-wider font-normal">Specification</th>
-                        {categoryPackages.map((p) => (
-                          <th key={p.id} className="p-4">
-                            <div className="text-[10px] text-gray-600 mb-0.5">{p.brand}</div>
-                            <div className="text-white text-xs uppercase tracking-wider">{p.name}</div>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5 text-gray-400">
-                      {[
-                        ["Film Type",     (p) => <span className="text-white">{p.material}</span>],
-                        ["Thickness",     (p) => <span className="text-white">{p.microns}µm</span>],
-                        ["Durability",    (p) => <span className="text-white">{p.durability}</span>],
-                        ["Warranty",      (p) => <span className="text-white">{p.warranty}</span>],
-                        ["Self-Healing",  (p) => <RatingBar value={p.ratings?.selfHealing || 0} />],
-                        ["Scratch Res.",  (p) => <RatingBar value={p.ratings?.scratchResistance || 0} />],
-                        ["Hydrophobic",   (p) => <RatingBar value={p.ratings?.hydrophobic || 0} />],
-                      ].map(([label, cell]) => (
-                        <tr key={label}>
-                          <td className="p-4 text-[11px] font-mono text-gray-600">{label}</td>
-                          {categoryPackages.map((p) => <td key={p.id} className="p-4">{cell(p)}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {/* Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
+            {packages.length === 0 ? (
+              <div className="sheet mt-6 p-8 text-[15px] text-[color:var(--ink-2)]">No services are set up yet. The studio can add them in admin.</div>
+            ) : (
+              <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {categoryPackages.map((p) => {
                   const sel = form.packageId === p.id;
                   const price = packagePrice(p, form.vehicle.size, sizeMultipliers);
-                  const muted = sel ? "text-black/50" : "text-gray-500";
-                  const credits = Object.entries(p.credits || {}).filter(([, n]) => n > 0);
                   return (
-                    <Card
+                    <button
                       key={p.id}
-                      selected={sel}
-                      onClick={() => setForm({ ...form, packageId: p.id, panels: p.panel_select ? form.panels : [] })}
-                      className="cursor-pointer flex flex-col"
+                      type="button"
+                      aria-pressed={sel}
+                      onClick={() => { setForm((f) => ({ ...f, packageId: p.id, panels: p.panel_select ? f.panels : [] })); setErrors({}); }}
+                      className="sheet p-5 text-left flex flex-col gap-3 min-h-[168px]"
                     >
-                      {p.brand && (
-                        <div className={`text-[10px] font-bold tracking-widest mb-0.5 uppercase ${muted}`}>{p.brand}</div>
-                      )}
-                      <h3 className="text-lg font-medium mb-1 leading-snug">{p.name}</h3>
-                      <div className={`text-2xl font-light mb-0.5 ${sel ? "" : "text-price"}`}>
-                        {price === null ? "On request" : fmt(price)}
+                      <div>
+                        {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
+                        <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
                       </div>
-                      <div className={`text-[11px] mb-3 ${muted}`}>
-                        {price === null ? "We'll quote on WhatsApp" : `For ${form.vehicle.size}`}
-                        {p.duration ? ` · ${p.duration}` : ""}
+                      <div className="text-[22px] font-semibold text-white tnum">{price === null ? "On request" : fmt(price)}</div>
+                      {p.description && <p className="text-[14px] leading-relaxed text-[color:var(--ink-2)]">{p.description}</p>}
+                      {(p.features || []).length > 0 && (
+                        <ul className="grid gap-1.5">
+                          {p.features.slice(0, 4).map((f, i) => (
+                            <li key={i} className="flex gap-2 text-[14px] text-[color:var(--ink-2)]">
+                              <Check size={15} className={`mt-[3px] shrink-0 ${sel ? "text-[color:var(--accent-text)]" : "text-[color:var(--ink-3)]"}`} aria-hidden="true" />{f}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="mt-auto pt-1">
+                        <SpecLine items={[p.material, p.microns && `${p.microns} µm`, p.duration, p.warranty && `${p.warranty} warranty`]} />
                       </div>
-                      {p.description && <p className={`text-xs mb-3 leading-relaxed ${sel ? "text-black/70" : "text-gray-400"}`}>{p.description}</p>}
-                      <ul className="space-y-1.5 mb-3 flex-1">
-                        {(p.features || []).map((f, i) => (
-                          <li key={i} className={`text-xs flex items-start gap-2 ${sel ? "text-black/70" : "text-gray-400"}`}>
-                            <CheckCircle size={11} className="mt-0.5 flex-shrink-0" />{f}
-                          </li>
-                        ))}
-                      </ul>
-                      {p.warranty && (
-                        <div className={`text-[11px] font-mono ${muted}`}>Warranty: {p.warranty}</div>
-                      )}
-                      {credits.length > 0 && (
-                        <div className={`text-[10px] font-mono border-t pt-3 mt-3 ${sel ? "border-black/10 text-black/40" : "border-white/10 text-gray-600"}`}>
-                          {credits.map(([k, n]) => `${k} ×${n}`).join(" · ")}
-                        </div>
-                      )}
-                    </Card>
+                    </button>
                   );
                 })}
               </div>
-            </>
-          )}
+            )}
+            {errors.pkg && <p className="field-error mt-4" role="alert">{errors.pkg}</p>}
+          </section>
+        )}
 
-          <div className="flex justify-between">
-            <Btn onClick={() => setStep(1)}>← Back</Btn>
-            <Btn primary disabled={!form.packageId} onClick={() => setStep(3)}>Next →</Btn>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 3: Panels (film packages only) + Add-ons */}
-      {step === 3 && (
-        <div>
-          <div className={`grid grid-cols-1 gap-10 ${usesPanels ? "lg:grid-cols-2" : ""}`}>
+        {/* ── 3. Panels and extras ───────────────── */}
+        {step === 3 && (
+          <section aria-labelledby="s3" className={`grid grid-cols-1 gap-10 [&>*]:min-w-0 ${usesPanels ? "lg:grid-cols-[1.25fr,1fr]" : ""}`}>
             {usesPanels && (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <h2 className="text-lg text-white font-light">Panel Selection</h2>
-                {svgPanels.length > 0 && (
-                <div className="flex border border-white/15">
-                  {["3d", "2d"].map((m) => (
-                    <button
-                      key={m}
-                      onClick={() => setCarView(m)}
-                      className={`px-3 py-1 text-[10px] uppercase tracking-widest font-mono transition-colors ${
-                        carView === m ? "bg-white text-black" : "text-gray-500 hover:text-white"
-                      }`}
-                    >
-                      {m === "3d" ? "3D" : "Top"}
-                    </button>
-                  ))}
-                </div>
-                )}
-              </div>
-              <p className="text-[11px] text-gray-500 mb-4 uppercase tracking-wider">
-                {carView === "3d" || svgPanels.length === 0 ? "Drag to rotate · tap a surface" : "Tap zones on the diagram"} · or use the list below
-              </p>
-              {carView === "3d" || svgPanels.length === 0 ? (
-                <>
-                  <Suspense fallback={<div className="bg-black border border-white/5 h-[300px] md:h-[420px] flex items-center justify-center text-[10px] font-mono text-gray-600 uppercase tracking-widest">Loading 3D model…</div>}>
+              <div>
+                <h2 id="s3" className="display text-white text-[clamp(2rem,6vw,3rem)]">Where do you want film?</h2>
+                <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Drag to turn the car and tap a panel, or use the list.</p>
+                <div className="mt-6">
+                  <Suspense fallback={<div className="h-[300px] sm:h-[420px] rounded-[var(--radius-lg)] border border-white/[0.07] flex items-center justify-center text-[14px] text-[color:var(--ink-3)]">Loading 3D car…</div>}>
                     <Car3D
-                      bodyType={form.vehicle.body_type || "sedan"}
+                      bodyType={form.vehicle.body_type}
                       selectedPanels={bridge.selectedMeshes}
                       onToggle={(meshId) => setForm((f) => ({ ...f, panels: meshBridge(panels, f.panels).toggleMesh(meshId) }))}
                       availableIds={bridge.availableIds}
+                      labels={meshLabels}
                     />
                   </Suspense>
-                  <p className="text-[10px] text-gray-600 mt-2 italic">
-                    Tip: drag the car to rotate. Tap a surface to add or remove protection. Parts like bumpers and door edges are in the list below.
-                  </p>
-                </>
-              ) : (
-                <CarBlueprintViewer
-                  panels={svgPanels}
-                  selectedPanels={form.panels}
-                  onToggle={togglePanel}
-                />
-              )}
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                <button
-                  onClick={toggleAllPanels}
-                  className={`text-[11px] px-2.5 py-1.5 font-mono border transition-all ${
-                    allPanelsSelected
-                      ? "bg-white/10 text-white border-white/40 hover:border-white"
-                      : "bg-white text-black border-white hover:bg-gray-200"
-                  }`}
-                >
-                  {allPanelsSelected ? "✕ Clear All" : "✓ Select All"}
-                </button>
-                {panels.map((panel) => (
-                  <button
-                    key={panel.id}
-                    onClick={() => togglePanel(panel.id)}
-                    className={`text-[11px] px-2.5 py-1.5 font-mono border transition-all ${
-                      form.panels.includes(panel.id)
-                        ? "bg-white text-black border-white"
-                        : "border-white/10 text-gray-500 hover:border-white/25"
-                    }`}
-                  >
-                    {panelLabel(panel)}
+                </div>
+                <div className="mt-5 flex items-baseline justify-between gap-3">
+                  <p className="text-[15px] text-white"><span className="tnum">{form.panels.length}</span> of <span className="tnum">{panels.length}</span> panels</p>
+                  <button type="button" className="text-[15px] text-[color:var(--accent-text)] min-h-[44px] px-1" onClick={() => setForm((f) => ({ ...f, panels: allPanels ? [] : panels.map((p) => p.id) }))}>
+                    {allPanels ? "Clear all" : "Select all"}
                   </button>
-                ))}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Panels">
+                  {panels.map((p) => (
+                    <button key={p.id} type="button" className="chip" aria-pressed={form.panels.includes(p.id)} onClick={() => togglePanel(p.id)}>{panelLabel(p)}</button>
+                  ))}
+                </div>
               </div>
-            </div>
             )}
 
             <div>
-              <h2 className="text-lg text-white mb-1 font-light">Added Services</h2>
-              <p className="text-[11px] text-gray-500 mb-4 uppercase tracking-wider">Extras</p>
-              <div className="space-y-2.5">
-                {addons.length === 0 && (
-                  <div className="text-gray-500 text-sm border border-white/10 p-6 text-center">
-                    No add-ons available.
-                  </div>
-                )}
-                {addons.map((addon) => (
-                  <div
-                    key={addon.id}
-                    onClick={() => toggleAddon(addon.id)}
-                    className={`p-4 border cursor-pointer flex justify-between items-center transition-all ${
-                      form.addons.includes(addon.id)
-                        ? "bg-white/8 border-white text-white"
-                        : "border-white/8 text-gray-500 hover:border-white/25 hover:text-gray-400"
-                    }`}
-                  >
-                    <span className="text-sm">{addon.name}</span>
-                    <span className={`font-mono text-xs ml-4 flex-shrink-0 ${form.addons.includes(addon.id) ? "text-white" : "text-gray-600"}`}>
-                      {addon.price > 0 ? fmt(addon.price) : "Quote"}
-                    </span>
-                  </div>
-                ))}
+              <h2 id={usesPanels ? undefined : "s3"} className={usesPanels ? "text-[20px] font-semibold text-white" : "display text-white text-[clamp(2rem,6vw,3rem)]"}>
+                Add extras
+              </h2>
+              <p className="mt-2 text-[15px] text-[color:var(--ink-2)]">Optional. Items without a price are quoted on WhatsApp.</p>
+              <div className="mt-5 grid gap-2">
+                {addons.length === 0 && <p className="text-[15px] text-[color:var(--ink-3)]">No extras available.</p>}
+                {addons.map((a) => {
+                  const on = form.addons.includes(a.id);
+                  return (
+                    <button key={a.id} type="button" aria-pressed={on} onClick={() => toggleAddon(a.id)} className="sheet px-4 py-3.5 min-h-[56px] flex items-center justify-between gap-4 text-left">
+                      <span className="flex items-center gap-3">
+                        <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${on ? "bg-accent border-transparent" : "border-white/30"}`} aria-hidden="true">
+                          {on && <Check size={14} style={{ color: "var(--on-accent)" }} strokeWidth={3} />}
+                        </span>
+                        <span className="text-[15px] text-white">{a.name}</span>
+                      </span>
+                      <span className="text-[15px] text-[color:var(--ink-2)] tnum shrink-0">{a.price > 0 ? `+ ${fmt(a.price)}` : "Quote"}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
+          </section>
+        )}
 
-          <div className="mt-10 flex justify-between">
-            <Btn onClick={() => setStep(2)}>← Back</Btn>
-            <Btn primary onClick={() => setStep(4)}>Review →</Btn>
-          </div>
-        </div>
-      )}
+        {/* ── 4. Confirm ─────────────────────────── */}
+        {step === 4 && (
+          <section aria-labelledby="s4" className="grid grid-cols-1 gap-10 [&>*]:min-w-0 lg:grid-cols-[1.1fr,0.9fr] items-start">
+            <div>
+              <h2 id="s4" className="display text-white text-[clamp(2rem,6vw,3rem)]">Pick your day</h2>
+              <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">The studio confirms the drop-off time with you on WhatsApp.</p>
 
-      {/* STEP 4: Confirm */}
-      {step === 4 && (
-        <div>
-          <h2 className="text-lg text-white mb-6 font-light">Confirm Reservation</h2>
-
-          <div className="glass p-6 sm:p-8 mb-6">
-            {/* Vehicle + date */}
-            <div className="flex flex-col md:flex-row justify-between gap-6 pb-8 border-b border-white/8 mb-8">
-              <div>
-                <h3 className="text-2xl text-white font-light">{form.vehicle.make} {form.vehicle.model}</h3>
-                <p className="text-gray-400 font-mono text-sm mt-1">{form.vehicle.year} · {form.vehicle.reg}</p>
-                <div className="mt-2 inline-block px-2 py-0.5 bg-white/8 text-[11px] font-mono text-gray-400">
-                  Size class: {form.vehicle.size}
+              <div className="mt-6">
+                <div className="-mx-5 px-5 flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Day">
+                  {days.map((d) => {
+                    const dt = new Date(d + "T00:00:00");
+                    const full = fullDates.includes(d);
+                    const on = form.date === d;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={full}
+                        aria-pressed={on}
+                        aria-label={`${dt.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}${full ? ", fully booked" : ""}`}
+                        onClick={() => { setForm((f) => ({ ...f, date: d })); setErrors((e) => ({ ...e, date: undefined })); }}
+                        className={`sheet shrink-0 w-[68px] py-3 flex flex-col items-center gap-0.5 ${full ? "opacity-40 line-through" : ""}`}
+                      >
+                        <span className="text-[12px] text-[color:var(--ink-3)]">{dt.toLocaleDateString(undefined, { weekday: "short" })}</span>
+                        <span className="text-[20px] font-semibold text-white tnum">{dt.getDate()}</span>
+                        <span className="text-[12px] text-[color:var(--ink-3)]">{dt.toLocaleDateString(undefined, { month: "short" })}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+                <div className="mt-3 flex items-center gap-3 text-[14px] text-[color:var(--ink-3)]">
+                  <label htmlFor="date-other">Another date</label>
+                  <input id="date-other" type="date" min={addDays(today, 1)} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className="field !min-h-[44px] !w-auto text-[15px]" />
+                </div>
+                {errors.date && <p className="field-error" role="alert">{errors.date}</p>}
               </div>
-              <div className="md:w-56">
-                <label className="text-[11px] uppercase text-gray-500 tracking-wider block mb-2">Appointment Date</label>
-                <input
-                  type="date"
-                  value={form.date}
-                  onChange={(e) => setForm({ ...form, date: e.target.value })}
-                  className={`bg-black border p-3 w-full focus:outline-none text-sm transition-colors ${
-                    isFull ? "border-red-500 text-red-500" : "border-white/20 text-white focus:border-white"
-                  }`}
-                />
-                {isFull && (
-                  <div className="flex items-center gap-1.5 mt-1.5 text-red-500">
-                    <AlertTriangle size={12} />
-                    <p className="text-xs">Fully booked — choose another date.</p>
-                  </div>
-                )}
-              </div>
-            </div>
 
-            {/* Customer */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-8 border-b border-white/8 mb-8">
-              <div className="space-y-2">
-                <label className="text-[11px] uppercase text-gray-500 tracking-wider flex items-center gap-1.5">
-                  <User size={11} /> Full Name
-                </label>
-                <input
-                  value={form.customer.name}
-                  onChange={(e) => setForm({ ...form, customer: { ...form.customer, name: e.target.value } })}
-                  placeholder="Your name"
-                  className="w-full bg-transparent border-b border-white/20 text-white py-3 focus:outline-none focus:border-white transition-colors placeholder-gray-700"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-[11px] uppercase text-gray-500 tracking-wider flex items-center gap-1.5">
-                  <Phone size={11} /> Phone / WhatsApp
-                </label>
-                <input
-                  value={form.customer.phone}
-                  onChange={(e) => setForm({ ...form, customer: { ...form.customer, phone: e.target.value } })}
-                  placeholder="Mobile number"
-                  className="w-full bg-transparent border-b border-white/20 text-white py-3 focus:outline-none focus:border-white transition-colors font-mono placeholder-gray-700"
-                />
+              <div className="mt-8 grid sm:grid-cols-2 gap-5">
+                <Field id="name" label="Your name" error={errors.name}>
+                  <input id="name" className="field" autoComplete="name" value={form.customer.name} onChange={(e) => setForm((f) => ({ ...f, customer: { ...f.customer, name: e.target.value } }))} aria-invalid={!!errors.name} />
+                </Field>
+                <Field id="phone" label="Mobile (WhatsApp)" error={errors.phone} hint="Its last 4 digits let you track your car.">
+                  <input id="phone" className="field tnum" type="tel" autoComplete="tel" inputMode="tel" placeholder="+971 50 123 4567" value={form.customer.phone} onChange={(e) => setForm((f) => ({ ...f, customer: { ...f.customer, phone: e.target.value } }))} aria-invalid={!!errors.phone} />
+                </Field>
               </div>
             </div>
 
-            {/* Pricing */}
-            <div className="bg-black/40 border border-white/8 p-5 mb-8">
-              <h4 className="text-white text-[11px] uppercase tracking-wider mb-4 flex items-center gap-1.5">
-                <Info size={12} /> Pricing Summary
-              </h4>
-              <div className="space-y-2.5 text-sm">
-                <div className="flex justify-between gap-4 text-gray-400">
-                  <span>{`${pkg?.brand || ""} ${pkg?.name || ""}`.trim()} · {form.vehicle.size}</span>
-                  <span className="flex-shrink-0">{pricing.onRequest ? "On request" : fmt(pricing.pkgPrice)}</span>
-                </div>
-                {pricing.addons > 0 && (
-                  <div className="flex justify-between text-gray-400">
-                    <span>Add-ons ({form.addons.length} selected)</span>
-                    <span>+ {fmt(pricing.addons)}</span>
+            {/* Summary */}
+            <aside className="sheet sheet-raised p-5 sm:p-6" aria-label="Booking summary">
+              {[
+                ["Car", `${carLabel}${form.vehicle.reg ? ` · ${form.vehicle.reg}` : ""}`, 1],
+                ["Service", pkg ? `${`${pkg.brand || ""} ${pkg.name}`.trim()}` : "", 2],
+                usesPanels ? ["Panels", form.panels.length ? form.panels.map((id) => panelLabel(panels.find((p) => p.id === id) || { id })).join(", ") : "None chosen yet", 3] : null,
+                ["Extras", form.addons.length ? form.addons.map((id) => addons.find((a) => a.id === id)?.name).filter(Boolean).join(", ") : "None", 3],
+                form.date ? ["Day", dateLabel, null] : null,
+              ].filter(Boolean).map(([k, v, editStep]) => (
+                <div key={k} className="flex items-start justify-between gap-4 py-3 border-b border-[color:var(--line-soft)] first:pt-0">
+                  <div className="min-w-0">
+                    <div className="text-[13px] text-[color:var(--ink-3)]">{k}</div>
+                    <div className="text-[15px] text-white mt-0.5">{v}</div>
                   </div>
-                )}
-                {usesPanels && form.panels.length > 0 && (
-                  <div className="text-[11px] text-gray-500 font-mono">
-                    Panels: {form.panels.map((id) => panelLabel(panels.find((p) => p.id === id) || { id })).join(", ")}
-                  </div>
-                )}
-                <div className="border-t border-white/10 pt-3 flex justify-between text-xl font-light">
-                  <span className="text-white">Total</span>
-                  <span className="text-price">
-                    {pricing.onRequest
-                      ? pricing.addons > 0 ? `${fmt(pricing.addons)} + quote` : "Quote on WhatsApp"
-                      : fmt(pricing.total)}
-                  </span>
+                  {editStep && (
+                    <button type="button" onClick={() => go(editStep)} className="shrink-0 inline-flex items-center gap-1.5 text-[14px] text-[color:var(--ink-2)] hover:text-white min-h-[40px] px-1" aria-label={`Change ${k.toLowerCase()}`}>
+                      <Pencil size={13} aria-hidden="true" /> Change
+                    </button>
+                  )}
                 </div>
+              ))}
+              <div className="pt-4 grid gap-1.5 text-[15px]">
+                <div className="flex justify-between text-[color:var(--ink-2)]"><span>{pkg?.name || "Service"}</span><span className="tnum">{pricing.onRequest ? "On request" : fmt(pricing.pkgPrice)}</span></div>
+                {pricing.addons > 0 && <div className="flex justify-between text-[color:var(--ink-2)]"><span>Extras</span><span className="tnum">+ {fmt(pricing.addons)}</span></div>}
+                <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-[color:var(--line-soft)]">
+                  <span className="text-white font-medium">Total</span>
+                  <span className="text-[22px] font-semibold text-white tnum">{totalText}</span>
+                </div>
+                <p className="text-[13px] text-[color:var(--ink-3)] mt-1">Nothing to pay now. You pay the studio at handover.</p>
               </div>
-            </div>
+            </aside>
+          </section>
+        )}
+      </div>
 
-            {/* Package details */}
-            {pkg && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div>
-                  <span className="text-[11px] text-gray-500 uppercase tracking-wider block mb-1">Package</span>
-                  <span className="text-white text-sm">
-                    {[`${pkg.brand || ""} ${pkg.name}`.trim(), pkg.duration, pkg.warranty && `${pkg.warranty} warranty`].filter(Boolean).join(" · ")}
-                  </span>
-                </div>
-                {Object.values(pkg.credits || {}).some((n) => n > 0) && (
-                <div>
-                  <span className="text-[11px] text-gray-500 uppercase tracking-wider block mb-1">Service Credits</span>
-                  <div className="flex flex-wrap gap-4 text-gray-300 text-sm">
-                    {pkg.credits?.wash > 0 && <div className="flex items-center gap-1.5"><Droplets size={12} /> {pkg.credits.wash} Wash</div>}
-                    {pkg.credits?.towel > 0 && <div className="flex items-center gap-1.5"><Wind size={12} /> {pkg.credits.towel} Towel</div>}
-                    {pkg.credits?.shampoo > 0 && <div className="flex items-center gap-1.5"><Sparkles size={12} /> {pkg.credits.shampoo} Shampoo</div>}
-                  </div>
-                </div>
-                )}
-              </div>
+      {/* Sticky action bar */}
+      <div className="fixed bottom-0 inset-x-0 z-30 print:hidden border-t border-[color:var(--line-soft)] bg-[color:var(--bg)]/90 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 py-3 flex items-center gap-3">
+          {step > 1 ? (
+            <button type="button" onClick={() => go(step - 1)} className="btn btn-ghost !px-0 w-12 shrink-0" aria-label="Back">
+              <ArrowLeft size={18} aria-hidden="true" />
+            </button>
+          ) : null}
+          <div className="flex-1 min-w-0">
+            {totalText ? (
+              <>
+                <div className="text-[12px] text-[color:var(--ink-3)]">{pricing.onRequest ? "Price" : "Total"}</div>
+                <div className="text-[17px] font-semibold text-white tnum truncate">{totalText}</div>
+              </>
+            ) : (
+              <div className="text-[14px] text-[color:var(--ink-3)] truncate">{step === 1 ? "Step 1 of 4" : STEPS[step - 1]}</div>
             )}
           </div>
-
-          <div className="flex justify-between">
-            <Btn onClick={() => setStep(3)}>← Back</Btn>
-            <Btn
-              primary
-              danger={isFull}
-              disabled={!canSubmit || submitting}
-              onClick={async () => {
-                if (!canSubmit || submitting) return;
-                setSubmitting(true);
-                await onSubmit(form);
-                setSubmitting(false);
-              }}
-            >
-              {isFull ? "Fully Booked" : submitting ? "Confirming…" : "Confirm Booking"}
-            </Btn>
-          </div>
+          <button type="button" onClick={next} disabled={submitting} className="btn btn-primary shrink-0 !px-6">
+            {step === 4 ? (submitting ? "Booking…" : "Confirm booking") : step === 3 ? "Review" : "Continue"}
+            {step < 4 && <ArrowRight size={17} aria-hidden="true" />}
+          </button>
         </div>
-      )}
-
       </div>
     </div>
   );

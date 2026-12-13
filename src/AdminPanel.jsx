@@ -13,7 +13,8 @@ import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
 import { NEUTRAL_THEME } from "./theme";
-import { finishedStageNames, packageFromPrice, panelLabel, meshBridge, isVideo, sizeClasses } from "./shopLogic";
+import { finishedStageNames, packageFromPrice, panelLabel, meshBridge, isVideo, sizeClasses, BODY_TYPES, MESH_IDS, MESH_LABELS, normalizeBodyType } from "./shopLogic";
+import StudiosTab from "./StudiosTab";
 const Car3D = lazy(() => import("./Car3D"));
 
 // ── Small UI primitives ────────────────────────────────────
@@ -236,7 +237,6 @@ const CreditsTab = ({ bookings, packages }) => {
 // VEHICLES EDITOR
 // ═══════════════════════════════════════════════════════════
 
-const BODY_TYPES = ["sedan", "suv", "coupe", "hatchback", "pickup", "van"];
 
 const VehiclesTab = ({ vehicles, settings }) => {
   const [draft, setDraft] = useState({ make: "", model: "", size: "Sedan", body_type: "sedan" });
@@ -282,7 +282,7 @@ const VehiclesTab = ({ vehicles, settings }) => {
         </Field>
         <Field label="Body (3D)">
           <select value={draft.body_type} onChange={(e) => setDraft({ ...draft, body_type: e.target.value })} className={selectCls}>
-            {BODY_TYPES.map((b) => <option key={b} value={b}>{b}</option>)}
+            {BODY_TYPES.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
           </select>
         </Field>
         <Btn primary onClick={add} icon={Plus}>Add</Btn>
@@ -316,7 +316,7 @@ const VehiclesTab = ({ vehicles, settings }) => {
                 </td>
                 <td className="p-3">
                   <select defaultValue={v.body_type || "sedan"} onChange={(e) => update(v.id, { body_type: e.target.value })} className={selectCls}>
-                    {BODY_TYPES.map((b) => <option key={b} value={b}>{b}</option>)}
+                    {BODY_TYPES.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                   </select>
                 </td>
                 <td className="p-3 text-right">
@@ -672,9 +672,6 @@ const StagesTab = ({ stages }) => {
 // PANELS EDITOR
 // ═══════════════════════════════════════════════════════════
 
-// 3D surfaces Car3D can light up (Phase 2 adds per-body-type meshes)
-const MESH_IDS = ["Bonnet", "Roof", "Trunk", "Spoiler", "Front Fenders", "All Doors",
-  "Rear Fenders", "Pillar", "Headlights", "Taillights", "Side Mirrors"];
 
 const PanelsTab = ({ panels }) => {
   const [draft, setDraft] = useState({ id: "", label: "", mesh_id: "" });
@@ -723,7 +720,7 @@ const PanelsTab = ({ panels }) => {
         <Field label="3D surface">
           <select value={draft.mesh_id} onChange={(e) => setDraft({ ...draft, mesh_id: e.target.value })} className={selectCls}>
             <option value="">None (list only)</option>
-            {MESH_IDS.map((m) => <option key={m} value={m}>{m}</option>)}
+            {MESH_IDS.map((m) => <option key={m} value={m}>{MESH_LABELS[m]}</option>)}
           </select>
         </Field>
         <Btn primary onClick={add} icon={Plus}>Add</Btn>
@@ -746,7 +743,7 @@ const PanelsTab = ({ panels }) => {
             </div>
             <select defaultValue={p.mesh_id || ""} onChange={(e) => update(p.id, { mesh_id: e.target.value || null })} className={`${selectCls} hidden md:block`}>
               <option value="">None (list only)</option>
-              {MESH_IDS.map((m) => <option key={m} value={m}>{m}</option>)}
+              {MESH_IDS.map((m) => <option key={m} value={m}>{MESH_LABELS[m]}</option>)}
             </select>
             <button onClick={() => remove(p.id)} className="text-gray-600 hover:text-red-500 transition-colors p-1" aria-label="Remove panel">
               <Trash2 size={14} />
@@ -1202,7 +1199,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
           </div>
           <Suspense fallback={<div className="bg-black border border-white/5 h-[420px] flex items-center justify-center text-[10px] font-mono text-gray-600 uppercase tracking-widest">Loading 3D model…</div>}>
             <Car3D
-              bodyType={bodyType}
+              bodyType={normalizeBodyType(bodyType)}
               selectedPanels={meshBridge(panels, edit.panels || []).selectedMeshes}
               onToggle={(meshId) => setEdit((e) => ({ ...e, panels: meshBridge(panels, e.panels || []).toggleMesh(meshId) }))}
               availableIds={meshBridge(panels, edit.panels || []).availableIds}
@@ -1428,6 +1425,7 @@ export default function AdminPanel({ shop, onLock }) {
     ["stages",   "Stages",   Layers],
     ["panels",   "Panels",   SlidersHorizontal],
     ["settings", "Settings", Cog],
+    ["studios",  "Demo studios", Sparkles],
   ];
 
   return (
@@ -1477,6 +1475,7 @@ export default function AdminPanel({ shop, onLock }) {
         {tab === "addons"   && <AddonsTab   addons={shop.addons} currency={shop.settings?.currency} />}
         {tab === "stages"   && <StagesTab   stages={shop.stages} />}
         {tab === "panels"   && <PanelsTab   panels={shop.panels} />}
+        {tab === "studios"  && <StudiosTab />}
         {tab === "settings" && <SettingsTab key={shop.settings?.updated_at || "settings"} settings={shop.settings} />}
       </div>
     </div>

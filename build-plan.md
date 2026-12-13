@@ -12,7 +12,8 @@
 ## Status
 - Phase 0: done. The app uses Supabase project skproductions68's Project (gxarqolizftthhaxekka), the Apex demo. detailr-rma is a separate "RMA PPF" instance and is left untouched.
 - Security lockdown: committed (migration 20261213000000), not applied yet.
-- Phase 1: committed (migration 20261213000100 + supabase/seeds/your-studio.sql). The first prospect skin's seed lives in .private/ (gitignored). Nothing applied yet: database changes and the v2 push wait for approval, with a preview link first.
+- Phase 1: done. Lockdown, white-label and search-path migrations applied to the database; v2 is on the Vercel preview. Prospect seeds live in .private/ (gitignored), never in the repo.
+- Design pass ("Cut sheet"): new UI, procedural 3D car per body type (src/carModel.js), demo generator (Admin > Demo studios, api/studio-scan.js, studio_skins table, ?studio=<slug>). Production waits for the owner's OK.
 
 ## Phase 0: Discovery
 Map the repo and key components (Car3D, BookingFlow, TrackingView, AdminPanel), theming, git remote, which Supabase project and env vars the app uses, and the DB schema. Report back before changing code.

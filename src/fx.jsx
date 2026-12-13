@@ -10,39 +10,17 @@ import { useState, useEffect } from "react";
 import { X, CheckCircle2, AlertTriangle } from "lucide-react";
 import { isVideo } from "./shopLogic";
 
-// ── Backdrop ────────────────────────────────────────────────
+// ── Backdrop: the cutting mat ───────────────────────────────
+// A measured grid (24px minor, 120px major) fading out under the content,
+// with a faint pool of studio light at the top. Static: no motion.
 export function Backdrop() {
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
-      {/* drifting alignment grid */}
+    <div className="fixed inset-0 pointer-events-none" aria-hidden="true">
+      <div className="absolute inset-0 mat" />
+      <div className="absolute inset-0 mat-fade" />
       <div
-        className="absolute inset-0 opacity-[0.04] grid-drift"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,1) 1px, transparent 1px)",
-          backgroundSize: "60px 60px",
-        }}
-      />
-      {/* inspection-light beams */}
-      <div className="beam beam-a" />
-      <div className="beam beam-b" />
-      {/* accent under-glow, bottom of bay */}
-      <div
-        className="absolute -bottom-40 left-1/2 -translate-x-1/2 w-[120vw] h-[50vh] opacity-60"
-        style={{
-          background:
-            "radial-gradient(ellipse at center, rgb(var(--accent-rgb) / 0.07) 0%, transparent 65%)",
-        }}
-      />
-      {/* metallic-flake noise */}
-      <div className="absolute inset-0 noise" />
-      {/* vignette */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%)",
-        }}
+        className="absolute -top-1/3 left-1/2 -translate-x-1/2 w-[140vw] h-[70vh]"
+        style={{ background: "radial-gradient(50% 50% at 50% 50%, rgb(255 255 255 / 0.05), transparent 70%)" }}
       />
     </div>
   );
@@ -69,20 +47,21 @@ export function Toaster() {
   }, []);
 
   return (
-    <div className="fixed bottom-5 inset-x-0 z-[90] flex flex-col items-center gap-2 px-4 pointer-events-none print:hidden">
+    <div className="fixed bottom-24 sm:bottom-6 inset-x-0 z-[90] flex flex-col items-center gap-2 px-4 pointer-events-none print:hidden">
       {items.map((t) => (
         <div
           key={t.id}
-          className={`toast-in pointer-events-auto flex items-center gap-2.5 max-w-md w-full sm:w-auto px-4 py-3 text-sm border backdrop-blur-md ${
+          role={t.type === "err" ? "alert" : "status"}
+          className={`toast-in pointer-events-auto flex items-center gap-2.5 max-w-md w-full sm:w-auto px-4 py-3 text-[15px] rounded-2xl border backdrop-blur-md shadow-[0_12px_32px_-12px_rgba(0,0,0,0.8)] ${
             t.type === "err"
-              ? "bg-red-950/70 border-red-700/60 text-red-200"
-              : "bg-black/80 border-white/15 text-white"
+              ? "bg-red-950/85 border-red-700/60 text-red-100"
+              : "bg-[#15181c]/95 border-white/15 text-white"
           }`}
         >
           {t.type === "err" ? (
             <AlertTriangle size={15} className="flex-shrink-0 text-red-400" />
           ) : (
-            <CheckCircle2 size={15} className="flex-shrink-0 text-green-400" />
+            <CheckCircle2 size={16} className="flex-shrink-0 text-[color:var(--accent-text)]" />
           )}
           <span className="leading-snug">{t.msg}</span>
         </div>

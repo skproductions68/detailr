@@ -2,105 +2,220 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Theme defaults (neutral skin). src/theme.js overrides these from shop_settings. */
+/* ── Cut sheet ─────────────────────────────────────────────
+   The page is a dark cutting mat with a measured grid. Content sits on
+   translucent film sheets with one chamfered corner, like a plotter-cut
+   PPF template. The studio accent is reserved for what the customer has
+   chosen and for the one primary action. src/theme.js sets the studio
+   values at runtime. */
 :root {
   --accent: #4f8cff;
   --accent-rgb: 79 140 255;
   --accent-strong-rgb: 47 111 224;
-  --bg: #060607;
-  --bg-rgb: 6 6 7;
-  --surface-rgb: 12 12 14;
+  --on-accent: #06080a;
+  --accent-text: #8fb4ff;
+  --bg: #0b0d0f;
+  --bg-rgb: 11 13 15;
+  --surface-rgb: 18 21 24;
   --price-rgb: 255 255 255;
   --font-body: "Archivo", system-ui, -apple-system, sans-serif;
   --font-display: "Archivo", system-ui, sans-serif;
-  --display-wdth: 122;
+  --display-wdth: 100;
+
+  --ink: #eef0f2;
+  --ink-2: #aab1ba;
+  --ink-3: #848c97;
+  --line: rgb(255 255 255 / 0.12);
+  --line-soft: rgb(255 255 255 / 0.07);
+  --film: rgb(255 255 255 / 0.035);
+  --film-raised: rgb(255 255 255 / 0.06);
+  --cut: 14px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+html { -webkit-text-size-adjust: 100%; }
 html, body, #root {
   margin: 0;
   padding: 0;
   background: var(--bg);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 body {
   font-family: var(--font-body);
+  color: var(--ink);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+  font-feature-settings: "ss01" 1;
 }
 
-/* Wide motorsport display setting */
 .display {
   font-family: var(--font-display);
   font-variation-settings: "wdth" var(--display-wdth);
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.04;
+  text-wrap: balance;
 }
 
-::selection { background: var(--accent); color: #fff; }
+.tnum { font-variant-numeric: tabular-nums; }
 
-::-webkit-scrollbar { width: 9px; height: 9px; }
+::selection { background: rgb(var(--accent-rgb) / 0.35); color: #fff; }
+input, textarea { caret-color: var(--accent); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: #232328; border: 2px solid var(--bg); border-radius: 9px; }
-::-webkit-scrollbar-thumb:hover { background: #3a3a42; }
+::-webkit-scrollbar-thumb { background: #262a30; border: 3px solid var(--bg); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: #363b43; }
 
-:focus-visible { outline: 2px solid rgba(255,255,255,0.6); outline-offset: 2px; }
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
 
 input:-webkit-autofill,
 input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 60px var(--bg) inset;
-  -webkit-text-fill-color: #fff;
+  -webkit-text-fill-color: var(--ink);
   transition: background-color 9999s ease-in-out 0s;
 }
 
-/* ── Inspection-bay light beams (the signature) ───────────── */
-.beam {
-  position: absolute;
-  top: -25%;
-  height: 150%;
-  width: 36vw;
-  min-width: 280px;
-  transform: rotate(16deg);
-  filter: blur(30px);
-  will-change: transform;
-  background: linear-gradient(90deg,
-    transparent 0%,
-    rgba(176, 196, 226, 0.05) 38%,
-    rgba(255, 255, 255, 0.085) 50%,
-    rgba(176, 196, 226, 0.05) 62%,
-    transparent 100%);
+/* ── The cutting mat (fixed backdrop) ─────────────────────── */
+.mat {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.055) 1px, transparent 1px),
+    linear-gradient(rgb(255 255 255 / 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.022) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: -1px -1px;
 }
-.beam-a { animation: beamSweep 17s ease-in-out infinite; }
-.beam-b { animation: beamSweep 23s ease-in-out infinite reverse; animation-delay: -9s; opacity: 0.7; }
-@keyframes beamSweep {
-  0%   { transform: translateX(-55vw) rotate(16deg); }
-  50%  { transform: translateX(115vw) rotate(16deg); }
-  100% { transform: translateX(-55vw) rotate(16deg); }
+.mat-fade {
+  background:
+    radial-gradient(90% 60% at 50% 0%, transparent 0%, var(--bg) 100%),
+    linear-gradient(to bottom, transparent 55%, var(--bg));
 }
 
-/* metallic-flake noise */
-.noise {
-  opacity: 0.05;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+@layer components {
+  /* Film sheet: hairline border, translucent fill, chamfered top-right corner */
+  .sheet {
+    position: relative;
+    background-color: var(--film);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    background-image: linear-gradient(225deg,
+      transparent calc(var(--cut) * 0.7071 - 0.75px),
+      var(--line) calc(var(--cut) * 0.7071 - 0.75px),
+      var(--line) calc(var(--cut) * 0.7071 + 0.25px),
+      transparent calc(var(--cut) * 0.7071 + 0.25px));
+    background-origin: border-box;
+    transition: border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
+  }
+  .sheet-raised { background-color: var(--film-raised); }
+  /* Chosen: accent hairline, faint accent film, the corner tab fills */
+  .sheet[aria-pressed="true"], .sheet.is-on {
+    border-color: rgb(var(--accent-rgb) / 0.85);
+    background-color: rgb(var(--accent-rgb) / 0.08);
+    background-image: linear-gradient(225deg,
+      var(--accent) calc(var(--cut) * 0.7071 + 0.25px),
+      transparent calc(var(--cut) * 0.7071 + 0.25px));
+  }
+  button.sheet:not([aria-pressed="true"]):hover { border-color: rgb(255 255 255 / 0.28); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    padding: 0 1.25rem;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    transition: transform 0.16s var(--ease-out), background-color 0.2s, border-color 0.2s, opacity 0.2s;
+    user-select: none;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  @media (hover: hover) { .btn-primary:hover { background: rgb(var(--accent-strong-rgb)); } }
+  .btn-ghost { border: 1px solid var(--line); color: var(--ink); background: rgb(255 255 255 / 0.02); }
+  @media (hover: hover) { .btn-ghost:hover { border-color: rgb(255 255 255 / 0.32); } }
+  .btn[disabled], .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+  .btn[disabled]:active { transform: none; }
+
+  .field-label { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 0.4rem; }
+  .field {
+    width: 100%;
+    min-height: 52px;
+    background: rgb(255 255 255 / 0.03);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+    padding: 0 0.95rem;
+    font-size: 16px;
+    transition: border-color 0.2s;
+  }
+  .field::placeholder { color: var(--ink-3); }
+  .field:focus { outline: none; border-color: rgb(var(--accent-rgb) / 0.9); }
+  .field[aria-invalid="true"] { border-color: #f87171; }
+  .field-error { color: #fca5a5; font-size: 13px; margin-top: 0.4rem; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 40px;
+    padding: 0 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 14px;
+    transition: border-color 0.18s, color 0.18s, background-color 0.18s;
+  }
+  .chip:hover { color: var(--ink); border-color: rgb(255 255 255 / 0.28); }
+  .chip[aria-pressed="true"] {
+    color: var(--ink);
+    border-color: rgb(var(--accent-rgb) / 0.85);
+    background: rgb(var(--accent-rgb) / 0.12);
+  }
 }
 
-/* glass panel */
-.glass {
-  background: rgb(var(--surface-rgb) / 0.62);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+/* Plotter cut: template outlines draw themselves once */
+.cut-path {
+  stroke-dasharray: var(--len, 1200);
+  stroke-dashoffset: var(--len, 1200);
 }
 
-/* toast entrance */
 @keyframes toastIn {
-  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
   to   { opacity: 1; transform: none; }
 }
-.toast-in { animation: toastIn 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.toast-in { animation: toastIn 0.32s var(--ease-out) both; }
+
+@keyframes labelIn {
+  from { opacity: 0; transform: translateY(-4px); filter: blur(3px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+.car3d-label { animation: labelIn 0.22s var(--ease-out) both; }
+
+@keyframes pulseRing {
+  0%   { box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / 0.5); }
+  100% { box-shadow: 0 0 0 10px rgb(var(--accent-rgb) / 0); }
+}
+.pulse { animation: pulseRing 1.8s var(--ease-out) infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .beam-a, .beam-b, .toast-in { animation: none !important; }
-  .beam { display: none; }
+  .toast-in, .car3d-label, .pulse { animation: none !important; }
+  .cut-path { stroke-dashoffset: 0 !important; }
 }
 
 /* ── Print: receipt only ──────────────────────────────────── */
