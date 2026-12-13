@@ -8,6 +8,7 @@
 
 import { useState, useEffect } from "react";
 import { X, CheckCircle2, AlertTriangle } from "lucide-react";
+import { isVideo } from "./shopLogic";
 
 // ── Backdrop ────────────────────────────────────────────────
 export function Backdrop() {
@@ -30,7 +31,7 @@ export function Backdrop() {
         className="absolute -bottom-40 left-1/2 -translate-x-1/2 w-[120vw] h-[50vh] opacity-60"
         style={{
           background:
-            "radial-gradient(ellipse at center, rgba(225,6,0,0.07) 0%, transparent 65%)",
+            "radial-gradient(ellipse at center, rgb(var(--accent-rgb) / 0.07) 0%, transparent 65%)",
         }}
       />
       {/* metallic-flake noise */}
@@ -112,14 +113,18 @@ export function Lightbox({ photo, onClose }) {
         <X size={18} />
       </button>
       <figure className="max-w-4xl w-full" onClick={(e) => e.stopPropagation()}>
-        <img
-          src={photo.url}
-          alt={photo.caption || photo.stage}
-          className="w-full max-h-[78vh] object-contain"
-        />
+        {isVideo(photo.url) ? (
+          <video src={photo.url} controls autoPlay playsInline className="w-full max-h-[78vh] bg-black" />
+        ) : (
+          <img
+            src={photo.url}
+            alt={photo.caption || photo.stage}
+            className="w-full max-h-[78vh] object-contain"
+          />
+        )}
         <figcaption className="mt-3 flex items-center justify-between text-[11px] font-mono uppercase tracking-widest text-gray-500">
           <span className="text-white">{photo.stage}</span>
-          <span>{new Date(photo.created_at).toLocaleString()}</span>
+          {photo.created_at && <span>{new Date(photo.created_at).toLocaleString()}</span>}
         </figcaption>
         {photo.caption && <p className="text-gray-400 text-sm mt-1">{photo.caption}</p>}
       </figure>

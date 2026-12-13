@@ -29,3 +29,6 @@ dist/
 
 # Private notes (demo logins, leads) — never commit
 HANDOFF.md
+
+# Prospect research and private seeds — never commit
+.private/

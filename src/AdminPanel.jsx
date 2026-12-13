@@ -12,6 +12,8 @@ import {
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
+import { NEUTRAL_THEME } from "./theme";
+import { finishedStageNames, packageFromPrice, panelLabel, meshBridge, isVideo, sizeClasses } from "./shopLogic";
 const Car3D = lazy(() => import("./Car3D"));
 
 // ── Small UI primitives ────────────────────────────────────
@@ -67,10 +69,10 @@ const PipelineTab = ({ bookings, stages, packages, settings }) => {
   const stageNames = stages.map((s) => s.name);
 
   const stats = useMemo(() => {
-    const finalName = stages.find((s) => s.is_final)?.name;
+    const finished = finishedStageNames(stages);
     return {
-      active: bookings.filter((b) => b.status !== finalName).length,
-      ready:  bookings.filter((b) => b.status === finalName).length,
+      active: bookings.filter((b) => !finished.has(b.status)).length,
+      ready:  bookings.filter((b) => finished.has(b.status)).length,
     };
   }, [bookings, stages]);
 
@@ -338,7 +340,7 @@ const VehiclesTab = ({ vehicles, settings }) => {
 // PACKAGES EDITOR
 // ═══════════════════════════════════════════════════════════
 
-const PackageRow = ({ p, currency, onSave, onDelete }) => {
+const PackageRow = ({ p, currency, sizes = [], onSave, onDelete }) => {
   const [edit, setEdit] = useState(p);
   const [open, setOpen]  = useState(false);
 
@@ -350,9 +352,12 @@ const PackageRow = ({ p, currency, onSave, onDelete }) => {
     <div className="border border-white/10 mb-3">
       <div className="p-4 flex items-center justify-between cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpen(!open)}>
         <div>
-          <div className="text-[10px] font-mono text-gray-600">{p.brand} · ID: {p.id}</div>
+          <div className="text-[10px] font-mono text-gray-600">{p.category || "Packages"} · {p.brand} · ID: {p.id}</div>
           <div className="text-white font-medium">{p.name}</div>
-          <div className="text-xs text-gray-500">{formatMoney(p.base_price, currency)} · {p.microns}µm · {p.durability}</div>
+          <div className="text-xs text-gray-500">
+            {p.price_on_request ? "On request" : `from ${formatMoney(packageFromPrice(p), currency)}`}
+            {p.duration ? ` · ${p.duration}` : ""}{p.warranty ? ` · ${p.warranty}` : ""}
+          </div>
         </div>
         <div className="text-xs text-gray-500 uppercase tracking-wider">{open ? "Collapse" : "Edit"}</div>
       </div>
@@ -361,6 +366,8 @@ const PackageRow = ({ p, currency, onSave, onDelete }) => {
         <div className="p-5 border-t border-white/10 bg-white/[0.015]">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-5">
             <Field label="ID (no spaces)"><TextInput value={edit.id} onChange={(e) => set("id", e.target.value)} /></Field>
+            <Field label="Category (tab on the booking page)"><TextInput value={edit.category || ""} onChange={(e) => set("category", e.target.value)} placeholder="PPF / Ceramic / Tint / Detailing" /></Field>
+            <Field label="Duration"><TextInput value={edit.duration || ""} onChange={(e) => set("duration", e.target.value)} placeholder="4–5 days" /></Field>
             <Field label="Brand"><TextInput value={edit.brand} onChange={(e) => set("brand", e.target.value)} /></Field>
             <Field label="Name"><TextInput value={edit.name} onChange={(e) => set("name", e.target.value)} /></Field>
             <Field label="Film Type"><TextInput value={edit.film_type || ""} onChange={(e) => set("film_type", e.target.value)} /></Field>
@@ -370,6 +377,42 @@ const PackageRow = ({ p, currency, onSave, onDelete }) => {
             <Field label="Durability"><TextInput value={edit.durability || ""} onChange={(e) => set("durability", e.target.value)} /></Field>
             <Field label="Warranty"><TextInput value={edit.warranty || ""} onChange={(e) => set("warranty", e.target.value)} /></Field>
           </div>
+
+          <div className="flex flex-wrap gap-6 mb-4">
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={!!edit.price_on_request} onChange={(e) => set("price_on_request", e.target.checked)} />
+              Price on request (quote on WhatsApp)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={edit.panel_select !== false} onChange={(e) => set("panel_select", e.target.checked)} />
+              Customer picks panels (film packages)
+            </label>
+          </div>
+
+          {sizes.length > 0 && !edit.price_on_request && (
+            <div className="mb-4">
+              <div className="text-[10px] uppercase text-gray-500 tracking-wider font-mono mb-1.5">Price per size class (leave empty to use base price × multiplier)</div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {sizes.map((sz) => (
+                  <Field key={sz} label={sz}>
+                    <NumInput
+                      value={edit.size_prices?.[sz] ?? ""}
+                      onChange={(e) => {
+                        const next = { ...(edit.size_prices || {}) };
+                        if (e.target.value === "") delete next[sz]; else next[sz] = Number(e.target.value);
+                        set("size_prices", next);
+                      }}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <Field label="Short description">
+            <TextInput value={edit.description || ""} onChange={(e) => set("description", e.target.value)} />
+          </Field>
+          <div className="h-4" />
 
           <Field label="Features (one per line)">
             <textarea
@@ -409,7 +452,7 @@ const PackageRow = ({ p, currency, onSave, onDelete }) => {
   );
 };
 
-const PackagesTab = ({ packages, currency }) => {
+const PackagesTab = ({ packages, currency, sizes = [] }) => {
   const [showNew, setShowNew] = useState(false);
   const [draft, setDraft] = useState({
     id: "", brand: "", name: "", base_price: 0, microns: 150, material: "TPU",
@@ -462,7 +505,7 @@ const PackagesTab = ({ packages, currency }) => {
         </div>
       )}
 
-      {packages.map((p) => <PackageRow key={p.id} p={p} currency={currency} onSave={save} onDelete={remove} />)}
+      {packages.map((p) => <PackageRow key={p.id} p={p} currency={currency} sizes={sizes} onSave={save} onDelete={remove} />)}
       {packages.length === 0 && <div className="text-center py-12 text-gray-600 text-sm">No packages yet.</div>}
     </div>
   );
@@ -584,7 +627,7 @@ const StagesTab = ({ stages }) => {
         <Btn primary onClick={add} icon={Plus}>Add</Btn>
       </div>
 
-      <p className="text-xs text-gray-500 mb-3">Use ↑ ↓ to reorder. The final stage marks bookings as ready for pickup.</p>
+      <p className="text-xs text-gray-500 mb-3">Use ↑ ↓ to reorder. The first stage ticked Final (and every stage after it) counts as ready for collection.</p>
 
       <div className="border border-white/10">
         {stages.map((s, idx) => (
@@ -598,11 +641,18 @@ const StagesTab = ({ stages }) => {
                 <ArrowDown size={11} />
               </button>
             </div>
-            <TextInput
-              defaultValue={s.name}
-              onBlur={(e) => e.target.value !== s.name && update(s.id, { name: e.target.value })}
-              className="flex-1"
-            />
+            <div className="flex-1 grid gap-1.5">
+              <TextInput
+                defaultValue={s.name}
+                onBlur={(e) => e.target.value !== s.name && update(s.id, { name: e.target.value })}
+              />
+              <TextInput
+                defaultValue={s.description || ""}
+                placeholder="What happens here (shown to the customer)"
+                onBlur={(e) => e.target.value !== (s.description || "") && update(s.id, { description: e.target.value })}
+                className="text-xs"
+              />
+            </div>
             <label className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-gray-500">
               <input type="checkbox" checked={s.is_final} onChange={(e) => update(s.id, { is_final: e.target.checked })} />
               Final
@@ -619,10 +669,16 @@ const StagesTab = ({ stages }) => {
 };
 
 // ═══════════════════════════════════════════════════════════
-// PANELS EDITOR (rename + reorder only; SVG path is fixed)
+// PANELS EDITOR
 // ═══════════════════════════════════════════════════════════
 
+// 3D surfaces Car3D can light up (Phase 2 adds per-body-type meshes)
+const MESH_IDS = ["Bonnet", "Roof", "Trunk", "Spoiler", "Front Fenders", "All Doors",
+  "Rear Fenders", "Pillar", "Headlights", "Taillights", "Side Mirrors"];
+
 const PanelsTab = ({ panels }) => {
+  const [draft, setDraft] = useState({ id: "", label: "", mesh_id: "" });
+
   const move = async (idx, dir) => {
     const target = idx + dir;
     if (target < 0 || target >= panels.length) return;
@@ -631,39 +687,157 @@ const PanelsTab = ({ panels }) => {
     await supabase.from("panels").update({ sort_order: a.sort_order }).eq("id", b.id);
   };
 
+  const update = async (id, patch) => {
+    const { error } = await supabase.from("panels").update(patch).eq("id", id);
+    if (error) toast(error.message, "err");
+  };
+
+  const add = async () => {
+    const id = draft.id.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    if (!id || !draft.label.trim()) { toast("Key and name are required", "err"); return; }
+    const nextOrder = (panels[panels.length - 1]?.sort_order || 0) + 1;
+    const { error } = await supabase.from("panels").insert({
+      id, label: draft.label.trim(), mesh_id: draft.mesh_id || null, sort_order: nextOrder,
+    });
+    if (error) toast(error.message, "err"); else setDraft({ id: "", label: "", mesh_id: "" });
+  };
+
+  const remove = async (id) => {
+    if (!confirm("Remove this panel? Past bookings keep it in their history.")) return;
+    const { error } = await supabase.from("panels").delete().eq("id", id);
+    if (error) toast(error.message, "err");
+  };
+
+  const selectCls = "w-full bg-black border border-white/15 text-white px-2 py-2 text-xs focus:outline-none focus:border-white";
+
   return (
     <div>
       <p className="text-xs text-gray-500 mb-3">
-        The car diagram is fixed art — you can rename and reorder the zones, but their shape on the diagram doesn't change.
+        Panels customers can pick for film packages. <span className="text-gray-400">3D surface</span> is the part of the
+        3D car that lights up; panels without one (bumpers, door edges) are picked from the list.
       </p>
+
+      <div className="bg-black border border-white/10 p-4 mb-5 grid grid-cols-1 md:grid-cols-[1fr,1.5fr,1fr,auto] gap-3 items-end">
+        <Field label="Key"><TextInput value={draft.id} onChange={(e) => setDraft({ ...draft, id: e.target.value })} placeholder="front_bumper" /></Field>
+        <Field label="Name customers see"><TextInput value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="Front bumper" /></Field>
+        <Field label="3D surface">
+          <select value={draft.mesh_id} onChange={(e) => setDraft({ ...draft, mesh_id: e.target.value })} className={selectCls}>
+            <option value="">None (list only)</option>
+            {MESH_IDS.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </Field>
+        <Btn primary onClick={add} icon={Plus}>Add</Btn>
+      </div>
 
       <div className="border border-white/10">
         {panels.map((p, idx) => (
-          <div key={p.id} className="flex items-center gap-3 p-3 border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
-            <span className="text-[10px] font-mono text-gray-600 w-6">{idx + 1}</span>
+          <div key={p.id} className="grid grid-cols-[auto,1fr,auto] md:grid-cols-[auto,1.5fr,1fr,auto] items-center gap-3 p-3 border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
             <div className="flex flex-col gap-0.5">
-              <button disabled={idx === 0} onClick={() => move(idx, -1)} className="text-gray-600 hover:text-white disabled:opacity-20">
+              <button disabled={idx === 0} onClick={() => move(idx, -1)} className="text-gray-600 hover:text-white disabled:opacity-20" aria-label="Move up">
                 <ArrowUp size={11} />
               </button>
-              <button disabled={idx === panels.length - 1} onClick={() => move(idx, 1)} className="text-gray-600 hover:text-white disabled:opacity-20">
+              <button disabled={idx === panels.length - 1} onClick={() => move(idx, 1)} className="text-gray-600 hover:text-white disabled:opacity-20" aria-label="Move down">
                 <ArrowDown size={11} />
               </button>
             </div>
-            <span className="font-mono text-xs text-gray-500 w-32 truncate">{p.id}</span>
-            <code className="text-[10px] text-gray-700 font-mono flex-1 truncate">{p.svg_path}</code>
+            <div>
+              <TextInput defaultValue={panelLabel(p)} onBlur={(e) => e.target.value !== panelLabel(p) && update(p.id, { label: e.target.value })} />
+              <div className="text-[10px] font-mono text-gray-600 mt-1">{p.id}</div>
+            </div>
+            <select defaultValue={p.mesh_id || ""} onChange={(e) => update(p.id, { mesh_id: e.target.value || null })} className={`${selectCls} hidden md:block`}>
+              <option value="">None (list only)</option>
+              {MESH_IDS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <button onClick={() => remove(p.id)} className="text-gray-600 hover:text-red-500 transition-colors p-1" aria-label="Remove panel">
+              <Trash2 size={14} />
+            </button>
           </div>
         ))}
+        {panels.length === 0 && <div className="p-8 text-center text-gray-600 text-sm">No panels yet.</div>}
       </div>
-      <p className="text-xs text-gray-600 mt-3 italic">
-        Note: panel renaming would also require updating the booking history. For now the IDs are locked.
-      </p>
     </div>
   );
 };
 
+
 // ═══════════════════════════════════════════════════════════
 // SETTINGS TAB
 // ═══════════════════════════════════════════════════════════
+
+// ── Branding: logo, colours, font (feeds src/theme.js) ─────
+const FONT_CHOICES = ["Archivo", "Poppins", "Inter", "Montserrat", "Manrope", "Sora"];
+const COLOR_FIELDS = [
+  ["accent", "Accent"],
+  ["accent_strong", "Accent (hover)"],
+  ["bg", "Background"],
+  ["surface", "Panels"],
+  ["price", "Prices"],
+];
+
+const BrandingSection = ({ edit, setEdit }) => {
+  const theme = { ...NEUTRAL_THEME, ...(edit.theme || {}) };
+  const setTheme = (k, v) => setEdit({ ...edit, theme: { ...(edit.theme || {}), [k]: v } });
+
+  return (
+    <div className="border border-white/10 p-5 mb-5">
+      <h4 className="text-white text-sm uppercase tracking-wider mb-1">Branding</h4>
+      <p className="text-xs text-gray-500 mb-4">Logo, colours and font for the whole app. Save to apply.</p>
+      <div className="grid grid-cols-1 md:grid-cols-[1fr,auto] gap-4 items-end mb-4">
+        <Field label="Logo URL (PNG or SVG)">
+          <TextInput value={edit.logo_url || ""} onChange={(e) => setEdit({ ...edit, logo_url: e.target.value })} placeholder="/brands/your-studio/logo.png" />
+        </Field>
+        <div className="h-12 w-32 border border-white/10 flex items-center justify-center bg-black">
+          {edit.logo_url ? <img src={edit.logo_url} alt="Logo preview" className="max-h-10 max-w-28 object-contain" /> : <span className="text-[10px] text-gray-600 font-mono">NO LOGO</span>}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-4">
+        {COLOR_FIELDS.map(([k, label]) => (
+          <Field key={k} label={label}>
+            <div className="flex items-center gap-2">
+              <input type="color" value={theme[k]} onChange={(e) => setTheme(k, e.target.value)} className="h-9 w-10 bg-transparent border border-white/15 cursor-pointer" aria-label={label} />
+              <TextInput value={theme[k]} onChange={(e) => setTheme(k, e.target.value)} className="font-mono text-xs" />
+            </div>
+          </Field>
+        ))}
+      </div>
+      <Field label="Font">
+        <select value={theme.font} onChange={(e) => setEdit({ ...edit, theme: { ...(edit.theme || {}), font: e.target.value, display_font: e.target.value } })}
+          className="w-full bg-black border border-white/15 text-white px-3 py-2 text-sm focus:outline-none focus:border-white md:w-80">
+          {FONT_CHOICES.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+      </Field>
+    </div>
+  );
+};
+
+// ── Promo banner on the home screen ────────────────────────
+const PromoSection = ({ edit, setEdit }) => {
+  const promo = edit.promo || { title: "", valid_until: "", items: [] };
+  const setPromo = (patch) => setEdit({ ...edit, promo: { ...promo, ...patch } });
+  const itemsText = (promo.items || []).map((i) => `${i.label} | ${i.price}`).join("\n");
+
+  return (
+    <div className="border border-white/10 p-5 mb-5">
+      <h4 className="text-white text-sm uppercase tracking-wider mb-1">Promotion</h4>
+      <p className="text-xs text-gray-500 mb-4">Shown on the home screen until the end date. Leave the title empty to hide it.</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">
+        <Field label="Title"><TextInput value={promo.title || ""} onChange={(e) => setPromo({ title: e.target.value })} placeholder="Winter offer" /></Field>
+        <Field label="Valid until"><TextInput type="date" value={promo.valid_until || ""} onChange={(e) => setPromo({ valid_until: e.target.value })} /></Field>
+      </div>
+      <Field label="Offers (one per line: label | price)">
+        <textarea
+          defaultValue={itemsText}
+          onBlur={(e) => setPromo({
+            items: e.target.value.split("\n").map((l) => l.split("|")).filter((p) => p[0]?.trim())
+              .map(([label, price]) => ({ label: label.trim(), price: Number(String(price || "").replace(/[^\d.]/g, "")) || 0 })),
+          })}
+          rows={3}
+          className="w-full bg-black border border-white/15 text-white px-3 py-2 text-sm font-mono focus:outline-none focus:border-white"
+        />
+      </Field>
+    </div>
+  );
+};
 
 const SettingsTab = ({ settings }) => {
   const [edit, setEdit] = useState(settings);
@@ -682,6 +856,15 @@ const SettingsTab = ({ settings }) => {
         currency: edit.currency,
         bay_limit: edit.bay_limit,
         size_multipliers: edit.size_multipliers,
+        logo_url: edit.logo_url || "",
+        theme: edit.theme || {},
+        locale: edit.locale || "en",
+        timezone: edit.timezone || "UTC",
+        whatsapp: edit.whatsapp || "",
+        address_label: edit.address_label || "",
+        google_review_url: edit.google_review_url || "",
+        promo: edit.promo?.title ? edit.promo : null,
+        demo_notice: edit.demo_notice || null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", 1);
@@ -720,8 +903,17 @@ const SettingsTab = ({ settings }) => {
           <Field label="Tagline"><TextInput value={edit.tagline || ""} onChange={(e) => setEdit({ ...edit, tagline: e.target.value })} className="md:col-span-2" /></Field>
           <Field label="Contact Phone"><TextInput value={edit.contact_phone || ""} onChange={(e) => setEdit({ ...edit, contact_phone: e.target.value })} /></Field>
           <Field label="Contact Email"><TextInput value={edit.contact_email || ""} onChange={(e) => setEdit({ ...edit, contact_email: e.target.value })} /></Field>
+          <Field label="WhatsApp number (with country code)"><TextInput value={edit.whatsapp || ""} onChange={(e) => setEdit({ ...edit, whatsapp: e.target.value })} placeholder="+971 50 000 0000" /></Field>
+          <Field label="Address label"><TextInput value={edit.address_label || ""} onChange={(e) => setEdit({ ...edit, address_label: e.target.value })} placeholder="Street / area, City" /></Field>
+          <Field label="Google review link"><TextInput value={edit.google_review_url || ""} onChange={(e) => setEdit({ ...edit, google_review_url: e.target.value })} placeholder="https://g.page/r/…/review" /></Field>
+          <Field label="Locale (number and date format)"><TextInput value={edit.locale || ""} onChange={(e) => setEdit({ ...edit, locale: e.target.value })} placeholder="en-AE" /></Field>
+          <Field label="Time zone"><TextInput value={edit.timezone || ""} onChange={(e) => setEdit({ ...edit, timezone: e.target.value })} placeholder="Asia/Dubai" /></Field>
+          <Field label="Demo notice (banner; leave empty for a live studio)"><TextInput value={edit.demo_notice || ""} onChange={(e) => setEdit({ ...edit, demo_notice: e.target.value })} placeholder="Demo, not a live booking site" /></Field>
         </div>
       </div>
+
+      <BrandingSection edit={edit} setEdit={setEdit} />
+      <PromoSection edit={edit} setEdit={setEdit} />
 
       <div className="border border-white/10 p-5 mb-5">
         <h4 className="text-white text-sm uppercase tracking-wider mb-4">Currency</h4>
@@ -772,8 +964,9 @@ const SettingsTab = ({ settings }) => {
           Admin access uses secure staff logins (email + password). Each staff member signs in with their own account.
         </p>
         <p className="text-[11px] text-gray-500 mt-3 leading-relaxed">
-          To add or remove staff: open your Supabase dashboard → <span className="text-gray-300 font-mono">Authentication → Users</span> →
-          <span className="text-gray-300"> "Add user"</span>. Passwords are stored securely (hashed) by Supabase and can be reset there.
+          To add staff: create the login in your Supabase dashboard → <span className="text-gray-300 font-mono">Authentication → Users</span> →
+          <span className="text-gray-300"> "Add user"</span>, then add that user to the <span className="text-gray-300 font-mono">staff</span> table.
+          A login that isn't on the staff list can't open this console or see any bookings.
         </p>
       </div>
 
@@ -820,8 +1013,9 @@ const PhotosSection = ({ booking, stages }) => {
 
   const upload = async (file) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) { toast("Please choose an image file", "err"); return; }
-    if (file.size > 8 * 1024 * 1024) { toast("Image too large (max 8 MB)", "err"); return; }
+    const video = file.type.startsWith("video/");
+    if (!video && !file.type.startsWith("image/")) { toast("Please choose a photo or video", "err"); return; }
+    if (file.size > (video ? 50 : 8) * 1024 * 1024) { toast(video ? "Video too large (max 50 MB)" : "Image too large (max 8 MB)", "err"); return; }
     setUploading(true);
     const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
     const path = `${booking.id}/${Date.now()}.${ext}`;
@@ -865,7 +1059,7 @@ const PhotosSection = ({ booking, stages }) => {
             {uploading ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
             {uploading ? "Uploading…" : "Add Photo"}
             <input
-              type="file" accept="image/*" capture="environment" className="hidden"
+              type="file" accept="image/*,video/*" capture="environment" className="hidden"
               disabled={uploading}
               onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }}
             />
@@ -879,11 +1073,16 @@ const PhotosSection = ({ booking, stages }) => {
         <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
           {photos.map((p) => (
             <div key={p.id} className="relative group aspect-square border border-white/10 overflow-hidden">
-              <img
-                src={p.url} alt={p.stage} loading="lazy"
-                className="w-full h-full object-cover cursor-pointer"
-                onClick={() => setPreview(p)}
-              />
+              {isVideo(p.url) ? (
+                <video src={p.url} muted playsInline preload="metadata"
+                  className="w-full h-full object-cover cursor-pointer" onClick={() => setPreview(p)} />
+              ) : (
+                <img
+                  src={p.url} alt={p.stage} loading="lazy"
+                  className="w-full h-full object-cover cursor-pointer"
+                  onClick={() => setPreview(p)}
+                />
+              )}
               <button
                 onClick={() => removePhoto(p)}
                 className="absolute top-1 right-1 p-1 bg-black/70 text-gray-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
@@ -1004,9 +1203,9 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
           <Suspense fallback={<div className="bg-black border border-white/5 h-[420px] flex items-center justify-center text-[10px] font-mono text-gray-600 uppercase tracking-widest">Loading 3D model…</div>}>
             <Car3D
               bodyType={bodyType}
-              selectedPanels={edit.panels || []}
-              onToggle={togglePanel}
-              availableIds={panels.map((p) => p.id)}
+              selectedPanels={meshBridge(panels, edit.panels || []).selectedMeshes}
+              onToggle={(meshId) => setEdit((e) => ({ ...e, panels: meshBridge(panels, e.panels || []).toggleMesh(meshId) }))}
+              availableIds={meshBridge(panels, edit.panels || []).availableIds}
             />
           </Suspense>
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1030,7 +1229,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
                     : "border-white/10 text-gray-500 hover:border-white/25"
                 }`}
               >
-                {panel.id}
+                {panelLabel(panel)}
               </button>
             ))}
           </div>
@@ -1055,7 +1254,7 @@ const CalendarTab = ({ bookings, stages, packages, panels, vehicles }) => {
   const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [editing, setEditing] = useState(null);
 
-  const finalName = stages.find((s) => s.is_final)?.name;
+  const finished = finishedStageNames(stages);
 
   // Group bookings by date string
   const byDate = useMemo(() => {
@@ -1163,7 +1362,7 @@ const CalendarTab = ({ bookings, stages, packages, panels, vehicles }) => {
 
               <div className="space-y-1">
                 {dayBookings.slice(0, 3).map((b) => {
-                  const isReady = b.status === finalName;
+                  const isReady = finished.has(b.status);
                   return (
                     <button
                       key={b.id}
@@ -1236,7 +1435,9 @@ export default function AdminPanel({ shop, onLock }) {
       {/* Topbar */}
       <div className="fixed top-0 left-0 right-0 z-20 border-b border-white/10 px-16 md:px-20 py-3 flex items-center justify-between bg-black">
         <div className="flex items-center gap-2 text-white font-bold tracking-tighter text-sm">
-          <div className="w-2.5 h-2.5 bg-red-600 rounded-full animate-pulse" />
+          {shop.settings?.logo_url
+            ? <img src={shop.settings.logo_url} alt="" className="h-5 w-auto object-contain" />
+            : <div className="w-2.5 h-2.5 bg-accent rounded-full animate-pulse" />}
           ADMIN CONSOLE · {(shop.settings?.shop_name || "Detailr").toUpperCase()}
         </div>
         <button
@@ -1272,7 +1473,7 @@ export default function AdminPanel({ shop, onLock }) {
         {tab === "calendar" && <CalendarTab bookings={shop.bookings} stages={shop.stages} packages={shop.packages} panels={shop.panels} vehicles={shop.vehicles} />}
         {tab === "credits"  && <CreditsTab  bookings={shop.bookings} packages={shop.packages} />}
         {tab === "vehicles" && <VehiclesTab vehicles={shop.vehicles} settings={shop.settings} />}
-        {tab === "packages" && <PackagesTab packages={shop.packages} currency={shop.settings?.currency} />}
+        {tab === "packages" && <PackagesTab packages={shop.packages} currency={shop.settings?.currency} sizes={sizeClasses(shop.settings)} />}
         {tab === "addons"   && <AddonsTab   addons={shop.addons} currency={shop.settings?.currency} />}
         {tab === "stages"   && <StagesTab   stages={shop.stages} />}
         {tab === "panels"   && <PanelsTab   panels={shop.panels} />}

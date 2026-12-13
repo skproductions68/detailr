@@ -1,6 +1,7 @@
 // currency.js
 // Single source of truth for money formatting across the app.
-// The shop's currency code lives in shop_settings.currency (e.g. "AED").
+// The shop's currency code and locale live in shop_settings
+// (currency, locale); applyTheme() calls setMoneyLocale().
 
 export const CURRENCIES = [
   { code: "AED", label: "AED — UAE Dirham" },
@@ -14,18 +15,24 @@ export const CURRENCIES = [
   { code: "EUR", label: "EUR — Euro" },
 ];
 
+let moneyLocale;
+export function setMoneyLocale(locale) {
+  moneyLocale = locale || undefined;
+}
+
 // Format a number as money in the given currency code.
-// Falls back gracefully if the code is unknown.
+// null/undefined means "price on request".
 export function formatMoney(amount, currency = "AED") {
+  if (amount === null || amount === undefined) return "On request";
   const n = Number(amount) || 0;
   try {
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat(moneyLocale, {
       style: "currency",
       currency,
       maximumFractionDigits: 0,
     }).format(n);
   } catch {
-    // Unknown currency code — show the number with the code prefixed.
+    // Unknown currency code or locale — show the number with the code prefixed.
     return `${currency} ${n.toLocaleString()}`;
   }
 }

@@ -10,10 +10,10 @@ import {
 } from "lucide-react";
 import { formatMoney } from "./currency";
 import { supabase } from "./supabase";
+import { packagePrice, meshBridge, panelLabel } from "./shopLogic";
 const Car3D = lazy(() => import("./Car3D"));
 
 // ── Utilities ──────────────────────────────────────────────
-const formatPct = (v) => `+${((v - 1) * 100).toFixed(0)}%`;
 
 // Group flat vehicles array into { Make: [{model,size,body_type},...] }
 const groupVehicles = (vehicles) =>
@@ -238,17 +238,28 @@ export default function BookingFlow({ shop, onSubmit }) {
 
   const pkg = packages.find((p) => p.id === form.packageId);
 
+  // Package categories (PPF, Ceramic, Tint, Detailing …) in catalogue order
+  const categories = useMemo(
+    () => [...new Set(packages.map((p) => p.category || "Packages"))],
+    [packages]
+  );
+  const [category, setCategory] = useState(null);
+  const activeCategory = categories.includes(category) ? category : categories[0];
+  const categoryPackages = packages.filter((p) => (p.category || "Packages") === activeCategory);
+
   const pricing = useMemo(() => {
-    if (!pkg) return { base: 0, multiplier: 1, adjustment: 0, addons: 0, total: 0 };
-    const base = pkg.base_price;
-    const mult = sizeMultipliers[form.vehicle.size] || 1;
-    const adj = base * mult - base;
     const add = form.addons.reduce(
       (acc, id) => acc + (addons.find((a) => a.id === id)?.price || 0),
       0
     );
-    return { base, multiplier: mult, adjustment: adj, addons: add, total: base * mult + add };
+    if (!pkg) return { pkgPrice: 0, onRequest: false, addons: add, total: add };
+    const price = packagePrice(pkg, form.vehicle.size, sizeMultipliers);
+    return { pkgPrice: price, onRequest: price === null, addons: add, total: (price || 0) + add };
   }, [pkg, form.vehicle.size, form.addons, addons, sizeMultipliers]);
+
+  const usesPanels = !!pkg?.panel_select && panels.length > 0;
+  const bridge = meshBridge(panels, form.panels);
+  const svgPanels = panels.filter((p) => p.svg_path);
 
   const isFull = !!form.date && fullDates.includes(form.date);
 
@@ -267,7 +278,7 @@ export default function BookingFlow({ shop, onSubmit }) {
         </div>
         <div className="flex gap-1.5">
           {[1, 2, 3, 4].map((s) => (
-            <div key={s} className={`h-0.5 w-10 transition-all ${s === step ? "bg-[#e10600]" : s < step ? "bg-white" : "bg-white/10"}`} />
+            <div key={s} className={`h-0.5 w-10 transition-all ${s === step ? "bg-accent" : s < step ? "bg-white" : "bg-white/10"}`} />
           ))}
         </div>
       </div>
@@ -340,7 +351,7 @@ export default function BookingFlow({ shop, onSubmit }) {
       {/* STEP 2: Package */}
       {step === 2 && (
         <div>
-          <h2 className="text-lg text-white mb-6 font-light">Protection Package</h2>
+          <h2 className="text-lg text-white mb-6 font-light">Choose a Service</h2>
 
           {packages.length === 0 ? (
             <div className="border border-white/10 p-12 text-center text-gray-500 mb-8">
@@ -348,76 +359,100 @@ export default function BookingFlow({ shop, onSubmit }) {
             </div>
           ) : (
             <>
-              {/* Spec table */}
-              <div className="overflow-x-auto mb-8 glass">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-white/5">
-                    <tr>
-                      <th className="p-4 text-[11px] text-gray-500 uppercase tracking-wider font-normal">Specification</th>
-                      {packages.map((p) => (
-                        <th key={p.id} className="p-4">
-                          <div className="text-[10px] text-gray-600 mb-0.5">{p.brand}</div>
-                          <div className="text-white text-xs uppercase tracking-wider">{p.name}</div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5 text-gray-400">
-                    {[
-                      ["Film Type",     (p) => <span className="text-white">{p.material}</span>],
-                      ["Thickness",     (p) => <span className="text-white">{p.microns}µm</span>],
-                      ["Durability",    (p) => <span className="text-white">{p.durability}</span>],
-                      ["Warranty",      (p) => <span className="text-white">{p.warranty}</span>],
-                      ["Self-Healing",  (p) => <RatingBar value={p.ratings?.selfHealing || 0} />],
-                      ["Chemical Res.", (p) => <RatingBar value={p.ratings?.chemResistance || 0} />],
-                      ["Scratch Res.",  (p) => <RatingBar value={p.ratings?.scratchResistance || 0} />],
-                      ["Hydrophobic",   (p) => <RatingBar value={p.ratings?.hydrophobic || 0} />],
-                    ].map(([label, cell]) => (
-                      <tr key={label}>
-                        <td className="p-4 text-[11px] font-mono text-gray-600">{label}</td>
-                        {packages.map((p) => <td key={p.id} className="p-4">{cell(p)}</td>)}
+              {/* Category tabs */}
+              {categories.length > 1 && (
+                <div className="flex gap-1.5 overflow-x-auto pb-2 mb-6 -mx-1 px-1">
+                  {categories.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => setCategory(c)}
+                      className={`px-4 py-2 text-[11px] uppercase tracking-widest font-mono border whitespace-nowrap transition-colors ${
+                        c === activeCategory
+                          ? "bg-white text-black border-white"
+                          : "border-white/15 text-gray-400 hover:text-white hover:border-white/40"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Film spec comparison: only for small sets of film packages */}
+              {categoryPackages.length > 1 && categoryPackages.length <= 4 &&
+                categoryPackages.every((p) => p.microns) && (
+                <div className="overflow-x-auto mb-8 glass hidden md:block">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-white/5">
+                      <tr>
+                        <th className="p-4 text-[11px] text-gray-500 uppercase tracking-wider font-normal">Specification</th>
+                        {categoryPackages.map((p) => (
+                          <th key={p.id} className="p-4">
+                            <div className="text-[10px] text-gray-600 mb-0.5">{p.brand}</div>
+                            <div className="text-white text-xs uppercase tracking-wider">{p.name}</div>
+                          </th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-white/5 text-gray-400">
+                      {[
+                        ["Film Type",     (p) => <span className="text-white">{p.material}</span>],
+                        ["Thickness",     (p) => <span className="text-white">{p.microns}µm</span>],
+                        ["Durability",    (p) => <span className="text-white">{p.durability}</span>],
+                        ["Warranty",      (p) => <span className="text-white">{p.warranty}</span>],
+                        ["Self-Healing",  (p) => <RatingBar value={p.ratings?.selfHealing || 0} />],
+                        ["Scratch Res.",  (p) => <RatingBar value={p.ratings?.scratchResistance || 0} />],
+                        ["Hydrophobic",   (p) => <RatingBar value={p.ratings?.hydrophobic || 0} />],
+                      ].map(([label, cell]) => (
+                        <tr key={label}>
+                          <td className="p-4 text-[11px] font-mono text-gray-600">{label}</td>
+                          {categoryPackages.map((p) => <td key={p.id} className="p-4">{cell(p)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {/* Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
-                {packages.map((p) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
+                {categoryPackages.map((p) => {
                   const sel = form.packageId === p.id;
-                  const mult = sizeMultipliers[form.vehicle.size] || 1;
+                  const price = packagePrice(p, form.vehicle.size, sizeMultipliers);
+                  const muted = sel ? "text-black/50" : "text-gray-500";
+                  const credits = Object.entries(p.credits || {}).filter(([, n]) => n > 0);
                   return (
                     <Card
                       key={p.id}
                       selected={sel}
-                      onClick={() => setForm({ ...form, packageId: p.id })}
+                      onClick={() => setForm({ ...form, packageId: p.id, panels: p.panel_select ? form.panels : [] })}
                       className="cursor-pointer flex flex-col"
                     >
-                      <div className={`text-[10px] font-bold tracking-widest mb-0.5 ${sel ? "text-black/40" : "text-gray-600"}`}>
-                        {p.brand}
+                      {p.brand && (
+                        <div className={`text-[10px] font-bold tracking-widest mb-0.5 uppercase ${muted}`}>{p.brand}</div>
+                      )}
+                      <h3 className="text-lg font-medium mb-1 leading-snug">{p.name}</h3>
+                      <div className={`text-2xl font-light mb-0.5 ${sel ? "" : "text-price"}`}>
+                        {price === null ? "On request" : fmt(price)}
                       </div>
-                      <h3 className="text-lg font-medium mb-1">{p.name}</h3>
-                      <div className="text-2xl font-light mb-0.5">{fmt(p.base_price * mult)}</div>
-                      <div className={`text-[11px] mb-4 ${sel ? "text-black/40" : "text-gray-600"}`}>
-                        Est. for {form.vehicle.size}
+                      <div className={`text-[11px] mb-3 ${muted}`}>
+                        {price === null ? "We'll quote on WhatsApp" : `For ${form.vehicle.size}`}
+                        {p.duration ? ` · ${p.duration}` : ""}
                       </div>
-                      <ul className="space-y-1.5 mb-4 flex-1">
+                      {p.description && <p className={`text-xs mb-3 leading-relaxed ${sel ? "text-black/70" : "text-gray-400"}`}>{p.description}</p>}
+                      <ul className="space-y-1.5 mb-3 flex-1">
                         {(p.features || []).map((f, i) => (
                           <li key={i} className={`text-xs flex items-start gap-2 ${sel ? "text-black/70" : "text-gray-400"}`}>
                             <CheckCircle size={11} className="mt-0.5 flex-shrink-0" />{f}
                           </li>
                         ))}
                       </ul>
-                      <div className="space-y-2 mt-2">
-                        <RatingBar value={p.ratings?.selfHealing || 0} inverted={sel} />
-                        <div className={`text-[10px] ${sel ? "text-black/40" : "text-gray-600"}`}>
-                          Self-healing intensity
-                        </div>
-                      </div>
-                      {p.credits && (
+                      {p.warranty && (
+                        <div className={`text-[11px] font-mono ${muted}`}>Warranty: {p.warranty}</div>
+                      )}
+                      {credits.length > 0 && (
                         <div className={`text-[10px] font-mono border-t pt-3 mt-3 ${sel ? "border-black/10 text-black/40" : "border-white/10 text-gray-600"}`}>
-                          Wash ×{p.credits.wash || 0} · Towel ×{p.credits.towel || 0} · Shampoo ×{p.credits.shampoo || 0}
+                          {credits.map(([k, n]) => `${k} ×${n}`).join(" · ")}
                         </div>
                       )}
                     </Card>
@@ -434,13 +469,15 @@ export default function BookingFlow({ shop, onSubmit }) {
         </div>
       )}
 
-      {/* STEP 3: Panels + Add-ons */}
+      {/* STEP 3: Panels (film packages only) + Add-ons */}
       {step === 3 && (
         <div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
+          <div className={`grid grid-cols-1 gap-10 ${usesPanels ? "lg:grid-cols-2" : ""}`}>
+            {usesPanels && (
             <div>
               <div className="flex items-center justify-between mb-1">
                 <h2 className="text-lg text-white font-light">Panel Selection</h2>
+                {svgPanels.length > 0 && (
                 <div className="flex border border-white/15">
                   {["3d", "2d"].map((m) => (
                     <button
@@ -454,27 +491,28 @@ export default function BookingFlow({ shop, onSubmit }) {
                     </button>
                   ))}
                 </div>
+                )}
               </div>
               <p className="text-[11px] text-gray-500 mb-4 uppercase tracking-wider">
-                {carView === "3d" ? "Drag to rotate · click a surface" : "Click zones on the diagram"} · or use buttons below
+                {carView === "3d" || svgPanels.length === 0 ? "Drag to rotate · tap a surface" : "Tap zones on the diagram"} · or use the list below
               </p>
-              {carView === "3d" ? (
+              {carView === "3d" || svgPanels.length === 0 ? (
                 <>
                   <Suspense fallback={<div className="bg-black border border-white/5 h-[300px] md:h-[420px] flex items-center justify-center text-[10px] font-mono text-gray-600 uppercase tracking-widest">Loading 3D model…</div>}>
                     <Car3D
                       bodyType={form.vehicle.body_type || "sedan"}
-                      selectedPanels={form.panels}
-                      onToggle={togglePanel}
-                      availableIds={panels.map((p) => p.id)}
+                      selectedPanels={bridge.selectedMeshes}
+                      onToggle={(meshId) => setForm((f) => ({ ...f, panels: meshBridge(panels, f.panels).toggleMesh(meshId) }))}
+                      availableIds={bridge.availableIds}
                     />
                   </Suspense>
                   <p className="text-[10px] text-gray-600 mt-2 italic">
-                    Tip: drag the car to rotate. Click a surface to add or remove protection. Use the chips below if you prefer.
+                    Tip: drag the car to rotate. Tap a surface to add or remove protection. Parts like bumpers and door edges are in the list below.
                   </p>
                 </>
               ) : (
                 <CarBlueprintViewer
-                  panels={panels}
+                  panels={svgPanels}
                   selectedPanels={form.panels}
                   onToggle={togglePanel}
                 />
@@ -482,7 +520,7 @@ export default function BookingFlow({ shop, onSubmit }) {
               <div className="mt-4 flex flex-wrap gap-1.5">
                 <button
                   onClick={toggleAllPanels}
-                  className={`text-[11px] px-2.5 py-1 font-mono border transition-all ${
+                  className={`text-[11px] px-2.5 py-1.5 font-mono border transition-all ${
                     allPanelsSelected
                       ? "bg-white/10 text-white border-white/40 hover:border-white"
                       : "bg-white text-black border-white hover:bg-gray-200"
@@ -494,17 +532,18 @@ export default function BookingFlow({ shop, onSubmit }) {
                   <button
                     key={panel.id}
                     onClick={() => togglePanel(panel.id)}
-                    className={`text-[11px] px-2.5 py-1 font-mono border transition-all ${
+                    className={`text-[11px] px-2.5 py-1.5 font-mono border transition-all ${
                       form.panels.includes(panel.id)
                         ? "bg-white text-black border-white"
                         : "border-white/10 text-gray-500 hover:border-white/25"
                     }`}
                   >
-                    {panel.id}
+                    {panelLabel(panel)}
                   </button>
                 ))}
               </div>
             </div>
+            )}
 
             <div>
               <h2 className="text-lg text-white mb-1 font-light">Added Services</h2>
@@ -527,7 +566,7 @@ export default function BookingFlow({ shop, onSubmit }) {
                   >
                     <span className="text-sm">{addon.name}</span>
                     <span className={`font-mono text-xs ml-4 flex-shrink-0 ${form.addons.includes(addon.id) ? "text-white" : "text-gray-600"}`}>
-                      {fmt(addon.price)}
+                      {addon.price > 0 ? fmt(addon.price) : "Quote"}
                     </span>
                   </div>
                 ))}
@@ -554,7 +593,7 @@ export default function BookingFlow({ shop, onSubmit }) {
                 <h3 className="text-2xl text-white font-light">{form.vehicle.make} {form.vehicle.model}</h3>
                 <p className="text-gray-400 font-mono text-sm mt-1">{form.vehicle.year} · {form.vehicle.reg}</p>
                 <div className="mt-2 inline-block px-2 py-0.5 bg-white/8 text-[11px] font-mono text-gray-400">
-                  {form.vehicle.size} · {sizeMultipliers[form.vehicle.size] || 1}× Rate
+                  Size class: {form.vehicle.size}
                 </div>
               </div>
               <div className="md:w-56">
@@ -596,7 +635,7 @@ export default function BookingFlow({ shop, onSubmit }) {
                 <input
                   value={form.customer.phone}
                   onChange={(e) => setForm({ ...form, customer: { ...form.customer, phone: e.target.value } })}
-                  placeholder="03XX-XXXXXXX"
+                  placeholder="Mobile number"
                   className="w-full bg-transparent border-b border-white/20 text-white py-3 focus:outline-none focus:border-white transition-colors font-mono placeholder-gray-700"
                 />
               </div>
@@ -608,44 +647,51 @@ export default function BookingFlow({ shop, onSubmit }) {
                 <Info size={12} /> Pricing Summary
               </h4>
               <div className="space-y-2.5 text-sm">
-                <div className="flex justify-between text-gray-400">
-                  <span>Base — {pkg?.brand} {pkg?.name}</span>
-                  <span>{fmt(pricing.base)}</span>
+                <div className="flex justify-between gap-4 text-gray-400">
+                  <span>{`${pkg?.brand || ""} ${pkg?.name || ""}`.trim()} · {form.vehicle.size}</span>
+                  <span className="flex-shrink-0">{pricing.onRequest ? "On request" : fmt(pricing.pkgPrice)}</span>
                 </div>
-                {pricing.adjustment > 0 && (
-                  <div className="flex justify-between text-blue-400">
-                    <span>Size adjustment ({form.vehicle.size} {formatPct(pricing.multiplier)})</span>
-                    <span>+ {fmt(pricing.adjustment)}</span>
-                  </div>
-                )}
                 {pricing.addons > 0 && (
                   <div className="flex justify-between text-gray-400">
                     <span>Add-ons ({form.addons.length} selected)</span>
                     <span>+ {fmt(pricing.addons)}</span>
                   </div>
                 )}
-                <div className="border-t border-white/10 pt-3 flex justify-between text-white text-xl font-light">
-                  <span>Total</span>
-                  <span>{fmt(pricing.total)}</span>
+                {usesPanels && form.panels.length > 0 && (
+                  <div className="text-[11px] text-gray-500 font-mono">
+                    Panels: {form.panels.map((id) => panelLabel(panels.find((p) => p.id === id) || { id })).join(", ")}
+                  </div>
+                )}
+                <div className="border-t border-white/10 pt-3 flex justify-between text-xl font-light">
+                  <span className="text-white">Total</span>
+                  <span className="text-price">
+                    {pricing.onRequest
+                      ? pricing.addons > 0 ? `${fmt(pricing.addons)} + quote` : "Quote on WhatsApp"
+                      : fmt(pricing.total)}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Package + credits */}
+            {/* Package details */}
             {pkg && (
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div>
                   <span className="text-[11px] text-gray-500 uppercase tracking-wider block mb-1">Package</span>
-                  <span className="text-white text-sm">{pkg.brand} {pkg.name} · {pkg.durability}</span>
+                  <span className="text-white text-sm">
+                    {[`${pkg.brand || ""} ${pkg.name}`.trim(), pkg.duration, pkg.warranty && `${pkg.warranty} warranty`].filter(Boolean).join(" · ")}
+                  </span>
                 </div>
+                {Object.values(pkg.credits || {}).some((n) => n > 0) && (
                 <div>
                   <span className="text-[11px] text-gray-500 uppercase tracking-wider block mb-1">Service Credits</span>
-                  <div className="flex gap-4 text-gray-300 text-sm">
-                    <div className="flex items-center gap-1.5"><Droplets size={12} /> {pkg.credits?.wash || 0} Wash</div>
-                    <div className="flex items-center gap-1.5"><Wind size={12} /> {pkg.credits?.towel || 0} Towel</div>
-                    <div className="flex items-center gap-1.5"><Sparkles size={12} /> {pkg.credits?.shampoo || 0} Shampoo</div>
+                  <div className="flex flex-wrap gap-4 text-gray-300 text-sm">
+                    {pkg.credits?.wash > 0 && <div className="flex items-center gap-1.5"><Droplets size={12} /> {pkg.credits.wash} Wash</div>}
+                    {pkg.credits?.towel > 0 && <div className="flex items-center gap-1.5"><Wind size={12} /> {pkg.credits.towel} Towel</div>}
+                    {pkg.credits?.shampoo > 0 && <div className="flex items-center gap-1.5"><Sparkles size={12} /> {pkg.credits.shampoo} Shampoo</div>}
                   </div>
                 </div>
+                )}
               </div>
             )}
           </div>

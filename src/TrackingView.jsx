@@ -8,10 +8,11 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { Camera, Search } from "lucide-react";
 import { supabase } from "./supabase";
 import { Lightbox } from "./fx";
+import { finishedStageNames, isVideo } from "./shopLogic";
 
 const POLL_MS = 20000;
 
-export default function TrackingView({ packages, stages }) {
+export default function TrackingView({ packages, stages, addons = [], settings }) {
   const [plate, setPlate] = useState("");
   const [last4, setLast4] = useState("");
   const [query, setQuery] = useState(null); // { plate, last4 } once searched
@@ -61,7 +62,7 @@ export default function TrackingView({ packages, stages }) {
   const stageNames = stages.map((s) => s.name);
   const stageIndex = booking ? stageNames.indexOf(booking.status) : -1;
   const pkg = booking ? packages.find((p) => p.id === booking.package_id) : null;
-  const finalStageName = stages.find((s) => s.is_final)?.name;
+  const finished = finishedStageNames(stages);
 
   return (
     <div className="max-w-xl mx-auto px-5 sm:px-6 py-20">
@@ -147,7 +148,7 @@ export default function TrackingView({ packages, stages }) {
                     <div className="flex flex-col items-center">
                       <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 flex-shrink-0 transition-all ${
                         done   ? "bg-white border-white text-black"
-                             : active ? "border-[#e10600] text-white live-dot"
+                             : active ? "border-accent text-white live-dot"
                              : "border-white/10 text-gray-700"
                       }`}>
                         {done ? "✓" : i + 1}
@@ -162,10 +163,13 @@ export default function TrackingView({ packages, stages }) {
                       }`}>
                         {stage.name}
                       </div>
-                      {active && <div className="text-[10px] font-mono text-[#e10600] mt-0.5 tracking-widest">IN PROGRESS</div>}
+                      {active && <div className="text-[10px] font-mono text-accent mt-0.5 tracking-widest">IN PROGRESS</div>}
                       {done   && <div className="text-[10px] font-mono text-green-500/70 mt-0.5 tracking-widest">COMPLETE</div>}
+                      {active && stage.description && (
+                        <p className="text-xs text-gray-400 mt-1.5 leading-relaxed">{stage.description}</p>
+                      )}
 
-                      {/* Stage photos */}
+                      {/* Stage photos and clips */}
                       {stagePhotos.length > 0 && (
                         <div className="mt-3 grid grid-cols-3 gap-1.5 max-w-xs">
                           {stagePhotos.map((p) => (
@@ -173,14 +177,21 @@ export default function TrackingView({ packages, stages }) {
                               key={p.id}
                               onClick={() => setLightbox(p)}
                               className="relative aspect-square overflow-hidden border border-white/10 hover:border-white/50 transition-colors group"
-                              aria-label={`View ${stage.name} photo`}
+                              aria-label={`View ${stage.name} ${isVideo(p.url) ? "video" : "photo"}`}
                             >
-                              <img
-                                src={p.url}
-                                alt={p.caption || stage.name}
-                                loading="lazy"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
+                              {isVideo(p.url) ? (
+                                <>
+                                  <video src={p.url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                                  <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white text-lg">▶</span>
+                                </>
+                              ) : (
+                                <img
+                                  src={p.url}
+                                  alt={p.caption || stage.name}
+                                  loading="lazy"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              )}
                             </button>
                           ))}
                         </div>
@@ -191,12 +202,17 @@ export default function TrackingView({ packages, stages }) {
               })}
             </div>
 
-            {booking.status === finalStageName && (
+            {finished.has(booking.status) && (
               <div className="mt-2 p-4 bg-green-900/20 border border-green-800/50 text-green-400 text-sm text-center tracking-wide">
                 ✓ Your vehicle is ready for collection
               </div>
             )}
           </div>
+
+          {/* Warranty card at handover */}
+          {finished.has(booking.status) && pkg?.warranty && (
+            <WarrantyCard booking={booking} pkg={pkg} addons={addons} settings={settings} />
+          )}
 
           <div className="px-6 py-3 border-t border-white/5 flex justify-between text-[10px] text-gray-600 font-mono">
             <span>Booked: {booking.booking_date}</span>
@@ -206,6 +222,51 @@ export default function TrackingView({ packages, stages }) {
       )}
 
       <Lightbox photo={lightbox} onClose={() => setLightbox(null)} />
+    </div>
+  );
+}
+
+function WarrantyCard({ booking, pkg, addons = [], settings }) {
+  const issued = booking.completed_at ? new Date(booking.completed_at) : new Date();
+  const extras = (booking.addons || [])
+    .map((id) => addons.find((a) => a.id === id)?.name)
+    .filter(Boolean);
+  const certNo = `${(settings?.shop_name || "DTL").replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase()}-${String(booking.id).padStart(5, "0")}`;
+
+  return (
+    <div className="mx-6 mb-6 relative overflow-hidden border border-accent/40 bg-gradient-to-br from-surface to-base p-6">
+      <div className="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-accent/10 blur-2xl pointer-events-none" />
+      <div className="flex items-start justify-between gap-4 mb-5">
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-[0.3em] text-accent mb-1">Warranty certificate</div>
+          <div className="text-white text-lg font-medium">{`${pkg.brand || ""} ${pkg.name}`.trim()}</div>
+        </div>
+        {settings?.logo_url && (
+          <img src={settings.logo_url} alt="" className="h-9 w-auto object-contain flex-shrink-0" />
+        )}
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+        {[
+          ["Vehicle", `${booking.vehicle_year || ""} ${booking.vehicle_make} ${booking.vehicle_model}`.trim()],
+          ["Plate", booking.vehicle_reg],
+          booking.vehicle_color ? ["Colour", booking.vehicle_color] : null,
+          ["Coverage", pkg.warranty],
+          ["Issued", issued.toLocaleDateString()],
+          ["Certificate", certNo],
+        ].filter(Boolean).map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-[10px] font-mono uppercase tracking-widest text-gray-500">{k}</dt>
+            <dd className="text-white font-mono text-xs mt-0.5">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {extras.length > 0 && (
+        <p className="text-[11px] text-gray-400 mt-4">Also applied: {extras.join(", ")}</p>
+      )}
+      <p className="text-[10px] text-gray-500 mt-4 leading-relaxed">
+        Issued by {settings?.shop_name || "the studio"}{settings?.address_label ? `, ${settings.address_label}` : ""}.
+        Keep this page or a screenshot as proof of installation.
+      </p>
     </div>
   );
 }

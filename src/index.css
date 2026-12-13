@@ -2,38 +2,52 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Theme defaults (neutral skin). src/theme.js overrides these from shop_settings. */
+:root {
+  --accent: #4f8cff;
+  --accent-rgb: 79 140 255;
+  --accent-strong-rgb: 47 111 224;
+  --bg: #060607;
+  --bg-rgb: 6 6 7;
+  --surface-rgb: 12 12 14;
+  --price-rgb: 255 255 255;
+  --font-body: "Archivo", system-ui, -apple-system, sans-serif;
+  --font-display: "Archivo", system-ui, sans-serif;
+  --display-wdth: 122;
+}
+
 html, body, #root {
   margin: 0;
   padding: 0;
-  background: #060607;
+  background: var(--bg);
   min-height: 100vh;
 }
 
 body {
-  font-family: "Archivo", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 /* Wide motorsport display setting */
 .display {
-  font-family: "Archivo", system-ui, sans-serif;
-  font-variation-settings: "wdth" 122;
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" var(--display-wdth);
   font-weight: 800;
 }
 
-::selection { background: #e10600; color: #fff; }
+::selection { background: var(--accent); color: #fff; }
 
 ::-webkit-scrollbar { width: 9px; height: 9px; }
-::-webkit-scrollbar-track { background: #060607; }
-::-webkit-scrollbar-thumb { background: #232328; border: 2px solid #060607; border-radius: 9px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: #232328; border: 2px solid var(--bg); border-radius: 9px; }
 ::-webkit-scrollbar-thumb:hover { background: #3a3a42; }
 
 :focus-visible { outline: 2px solid rgba(255,255,255,0.6); outline-offset: 2px; }
 
 input:-webkit-autofill,
 input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 60px #060607 inset;
+  -webkit-box-shadow: 0 0 0 60px var(--bg) inset;
   -webkit-text-fill-color: #fff;
   transition: background-color 9999s ease-in-out 0s;
 }
@@ -71,7 +85,7 @@ input:-webkit-autofill:focus {
 
 /* glass panel */
 .glass {
-  background: rgba(12, 12, 14, 0.62);
+  background: rgb(var(--surface-rgb) / 0.62);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -100,7 +114,7 @@ input:-webkit-autofill:focus {
     position: absolute;
     left: 0; top: 0; width: 100%;
     color: #000;
-    font-family: "Archivo", system-ui, sans-serif;
+    font-family: var(--font-display);
     padding: 24px;
   }
 }

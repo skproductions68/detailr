@@ -9,12 +9,13 @@
 import { useState, useEffect } from "react";
 import {
   Menu, X, ArrowRight, Home, Calendar, Search, Lock,
-  Printer, MapPin,
+  Printer, MapPin, MessageCircle,
 } from "lucide-react";
 import { supabase } from "./supabase";
 import { useShopData } from "./useShopData";
 import { formatMoney } from "./currency";
 import { Backdrop, Toaster, toast } from "./fx";
+import { applyTheme, whatsappLink } from "./theme";
 import BookingFlow from "./BookingFlow";
 import TrackingView from "./TrackingView";
 import AdminPanel from "./AdminPanel";
@@ -23,7 +24,7 @@ import AdminPanel from "./AdminPanel";
 // GLOBAL MOTION / ACCENT SYSTEM
 // ═══════════════════════════════════════════════════════════
 
-const ACCENT = "#e10600";
+const ACCENT = "var(--accent)";
 
 const StyleBlock = () => (
   <style>{`
@@ -40,8 +41,8 @@ const StyleBlock = () => (
       to   { transform: translateX(-50%); }
     }
     @keyframes livePulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(225,6,0,0.55); }
-      70%      { box-shadow: 0 0 0 7px rgba(225,6,0,0); }
+      0%, 100% { box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / 0.55); }
+      70%      { box-shadow: 0 0 0 7px rgb(var(--accent-rgb) / 0); }
     }
     @keyframes gridDrift {
       from { background-position: 0 0; }
@@ -57,7 +58,7 @@ const StyleBlock = () => (
     .d5 { animation-delay: .64s; } .d6 { animation-delay: .8s; }
     .gloss-title {
       background-image: linear-gradient(105deg,
-        #ffffff 38%, #ffd7d5 46%, ${ACCENT} 50%, #ffd7d5 54%, #ffffff 62%);
+        #ffffff 38%, color-mix(in srgb, var(--accent) 30%, #ffffff) 46%, ${ACCENT} 50%, color-mix(in srgb, var(--accent) 30%, #ffffff) 54%, #ffffff 62%);
       background-size: 220% auto;
       -webkit-background-clip: text;
       background-clip: text;
@@ -95,36 +96,67 @@ const StyleBlock = () => (
 // WELCOME SCREEN
 // ═══════════════════════════════════════════════════════════
 
+const promoActive = (promo) =>
+  promo?.title && (!promo.valid_until || new Date(promo.valid_until + "T23:59:59") >= new Date());
+
 const WelcomeScreen = ({ settings, packages, onBook, onTrack }) => {
   const marqueeItems = [
-    ...(packages || []).map((p) => `${p.brand} ${p.name}`),
+    ...(packages || []).map((p) => `${p.brand || ""} ${p.name}`.trim()),
     "Live Job Tracking",
     "Stage-by-Stage Photos",
     "Online Booking",
     settings?.city ? `${settings.city}` : null,
   ].filter(Boolean);
   const ticker = marqueeItems.length ? [...marqueeItems, ...marqueeItems] : [];
+  const promo = promoActive(settings?.promo) ? settings.promo : null;
+  const place = settings?.address_label || settings?.city;
+  const chat = whatsappLink(settings?.whatsapp, `Hi ${settings?.shop_name || ""}, I'd like to ask about protecting my car.`);
 
   return (
     <div className="relative min-h-screen text-white overflow-hidden">
-      <div className="relative z-10 flex flex-col items-center justify-center min-h-screen px-6 pb-20">
+      <div className="relative z-10 flex flex-col items-center justify-center min-h-screen px-6 pt-20 pb-24">
         {/* Eyebrow */}
-        <div className="anim-fadeup d1 flex items-center gap-2.5 text-[10px] font-mono text-gray-400 tracking-[0.4em] uppercase mb-9 glass px-3.5 py-2">
+        <div className="anim-fadeup d1 flex items-center gap-2.5 text-[10px] font-mono text-gray-400 tracking-[0.3em] sm:tracking-[0.4em] uppercase mb-9 glass px-3.5 py-2 text-center">
           <span
-            className="live-dot inline-block w-1.5 h-1.5 rounded-full"
+            className="live-dot inline-block w-1.5 h-1.5 rounded-full flex-shrink-0"
             style={{ background: ACCENT }}
           />
-          STUDIO OPEN{settings?.city ? ` · ${settings.city}` : ""}
+          STUDIO OPEN{place ? ` · ${place}` : ""}
         </div>
 
+        {settings?.logo_url && (
+          <img
+            src={settings.logo_url}
+            alt={`${settings.shop_name || "Studio"} logo`}
+            className="anim-fadeup d1 h-16 md:h-20 w-auto object-contain mb-6"
+          />
+        )}
+
         {/* Title with gloss sweep */}
-        <h1 className="anim-fadeup d2 gloss-title display tracking-tight text-[clamp(3.2rem,11vw,8.5rem)] leading-[0.88] text-center mb-4">
+        <h1 className="anim-fadeup d2 gloss-title display tracking-tight text-[clamp(2.6rem,10vw,7.5rem)] leading-[0.9] text-center mb-4">
           {(settings?.shop_name || "Detailr").toUpperCase()}
         </h1>
 
-        <p className="anim-fadeup d3 text-gray-400 text-xs md:text-sm font-mono tracking-[0.32em] uppercase mb-16 text-center">
+        <p className="anim-fadeup d3 text-gray-400 text-xs md:text-sm font-mono tracking-[0.32em] uppercase mb-12 text-center">
           {settings?.tagline || "Paint Protection Film"}
         </p>
+
+        {promo && (
+          <div className="anim-fadeup d3 glass border-accent/40 px-5 py-4 mb-10 max-w-md w-full">
+            <div className="text-[10px] font-mono uppercase tracking-[0.3em] text-accent mb-2">{promo.title}</div>
+            <div className="grid gap-1.5">
+              {(promo.items || []).map((it) => (
+                <div key={it.label} className="flex justify-between text-sm">
+                  <span className="text-gray-300">{it.label}</span>
+                  <span className="text-price font-semibold">{formatMoney(it.price, settings?.currency)}</span>
+                </div>
+              ))}
+            </div>
+            {promo.valid_until && (
+              <div className="text-[10px] text-gray-500 font-mono mt-2">Valid until {promo.valid_until}</div>
+            )}
+          </div>
+        )}
 
         {/* Big CTA */}
         <button
@@ -133,19 +165,31 @@ const WelcomeScreen = ({ settings, packages, onBook, onTrack }) => {
         >
           <span>Book Now</span>
           <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
-          <span className="absolute -top-1 -left-1 w-3 h-3 border-t border-l border-white transition-colors group-hover:border-[#e10600]" />
-          <span className="absolute -top-1 -right-1 w-3 h-3 border-t border-r border-white transition-colors group-hover:border-[#e10600]" />
-          <span className="absolute -bottom-1 -left-1 w-3 h-3 border-b border-l border-white transition-colors group-hover:border-[#e10600]" />
-          <span className="absolute -bottom-1 -right-1 w-3 h-3 border-b border-r border-white transition-colors group-hover:border-[#e10600]" />
+          <span className="absolute -top-1 -left-1 w-3 h-3 border-t border-l border-white transition-colors group-hover:border-accent" />
+          <span className="absolute -top-1 -right-1 w-3 h-3 border-t border-r border-white transition-colors group-hover:border-accent" />
+          <span className="absolute -bottom-1 -left-1 w-3 h-3 border-b border-l border-white transition-colors group-hover:border-accent" />
+          <span className="absolute -bottom-1 -right-1 w-3 h-3 border-b border-r border-white transition-colors group-hover:border-accent" />
         </button>
 
-        {/* Secondary action */}
-        <button
-          onClick={onTrack}
-          className="anim-fadeup d5 mt-10 text-gray-400 hover:text-white text-xs uppercase tracking-widest border-b border-transparent hover:border-white/40 pb-1 transition-colors flex items-center gap-2"
-        >
-          <Search size={12} /> Track an existing booking
-        </button>
+        {/* Secondary actions */}
+        <div className="anim-fadeup d5 mt-10 flex flex-col sm:flex-row items-center gap-6">
+          <button
+            onClick={onTrack}
+            className="text-gray-400 hover:text-white text-xs uppercase tracking-widest border-b border-transparent hover:border-white/40 pb-1 transition-colors flex items-center gap-2"
+          >
+            <Search size={12} /> Track an existing booking
+          </button>
+          {chat && (
+            <a
+              href={chat}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-400 hover:text-white text-xs uppercase tracking-widest border-b border-transparent hover:border-white/40 pb-1 transition-colors flex items-center gap-2"
+            >
+              <MessageCircle size={12} /> Chat on WhatsApp
+            </a>
+          )}
+        </div>
       </div>
 
       {/* Services marquee */}
@@ -173,8 +217,22 @@ const WelcomeScreen = ({ settings, packages, onBook, onTrack }) => {
 // ═══════════════════════════════════════════════════════════
 
 const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
-  const { booking, packageLabel } = data;
+  const { booking, packageLabel, onRequest } = data;
   const fmt = (n) => formatMoney(n, settings?.currency);
+  const totalLabel = onRequest
+    ? booking.total_price > 0 ? `${fmt(booking.total_price)} + quote` : "Quote on WhatsApp"
+    : fmt(booking.total_price);
+
+  // The studio still closes the sale in chat: hand the customer a ready-made message.
+  const waText = [
+    `Hi ${settings?.shop_name || ""}, I just booked online.`,
+    `Name: ${booking.customer_name}`,
+    `Car: ${[booking.vehicle_year, booking.vehicle_make, booking.vehicle_model].filter(Boolean).join(" ")} (${booking.vehicle_reg})`,
+    `Package: ${packageLabel}`,
+    `Preferred date: ${booking.booking_date}`,
+    onRequest ? "Please send me a quote." : `Online total: ${fmt(booking.total_price)}`,
+  ].join("\n");
+  const wa = whatsappLink(settings?.whatsapp, waText);
 
   return (
     <div className="relative z-10 min-h-screen flex items-center justify-center px-5 py-16">
@@ -188,7 +246,7 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
         <div className="flex justify-center mb-6">
           <svg width="74" height="74" viewBox="0 0 74 74" fill="none" aria-hidden="true">
             <circle cx="37" cy="37" r="34" stroke="rgba(255,255,255,0.12)" strokeWidth="1.5" />
-            <circle cx="37" cy="37" r="34" stroke={ACCENT} strokeWidth="1.5" className="ring-draw"
+            <circle cx="37" cy="37" r="34" style={{ stroke: ACCENT }} strokeWidth="1.5" className="ring-draw"
               strokeLinecap="round" transform="rotate(-90 37 37)" />
             <path d="M24 38.5 L33 47 L51 28" stroke="#fff" strokeWidth="3"
               strokeLinecap="round" strokeLinejoin="round" />
@@ -212,7 +270,7 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
             ["Vehicle",    <span className="text-white">{booking.vehicle_make} {booking.vehicle_model}</span>],
             ["Package",    <span className="text-white">{packageLabel}</span>],
             ["Date",       <span className="font-mono text-white">{booking.booking_date}</span>],
-            ["Total",      <span className="text-white text-base">{fmt(booking.total_price)}</span>],
+            ["Total",      <span className="text-price text-base">{totalLabel}</span>],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between items-center px-4 py-3">
               <span className="text-[10px] font-mono uppercase tracking-widest text-gray-500">{k}</span>
@@ -222,9 +280,20 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
         </div>
 
         <p className="text-[11px] text-gray-500 mb-6 leading-relaxed text-center">
-          Track your car any time with your plate number — including photos of
-          each stage as our team works on it.
+          Track your car any time with your plate and the last 4 digits of your
+          phone, including photos of each stage as our team works on it.
         </p>
+
+        {wa && (
+          <a
+            href={wa}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-2.5 px-5 py-4 bg-accent text-black text-xs font-bold uppercase tracking-[0.2em] hover:bg-accent-strong transition-colors flex items-center justify-center gap-2"
+          >
+            <MessageCircle size={15} /> Confirm on WhatsApp
+          </a>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
@@ -266,10 +335,10 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
           Vehicle: {booking.vehicle_make} {booking.vehicle_model} ({booking.vehicle_year})<br />
           Package: {packageLabel}<br />
           Appointment: {booking.booking_date}<br />
-          <span style={{ fontSize: 16 }}>Total: {fmt(booking.total_price)}</span>
+          <span style={{ fontSize: 16 }}>Total: {totalLabel}</span>
         </div>
         <div style={{ marginTop: 18, fontSize: 10, color: "#777" }}>
-          Track your vehicle online using your registration number.
+          Track your vehicle online with your plate and the last 4 digits of your phone.
           Issued {new Date().toLocaleDateString()}.
         </div>
       </div>
@@ -297,7 +366,7 @@ const Sidebar = ({ open, onClose, view, onNavigate, shopName }) => {
         }`}
       />
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-50 w-80 max-w-[85vw] bg-[#0a0a0c]/95 backdrop-blur-xl border-r border-white/10 transform transition-transform duration-300 ${
+        className={`fixed top-0 left-0 bottom-0 z-50 w-80 max-w-[85vw] bg-base/95 backdrop-blur-xl border-r border-white/10 transform transition-transform duration-300 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -319,7 +388,7 @@ const Sidebar = ({ open, onClose, view, onNavigate, shopName }) => {
               onClick={() => { onNavigate(key); onClose(); }}
               className={`${open ? "anim-fadeup" : ""} w-full text-left px-4 py-3.5 text-sm uppercase tracking-wider flex items-center gap-3 border-l-2 transition-all ${
                 view === key
-                  ? "border-[#e10600] text-white bg-white/5"
+                  ? "border-accent text-white bg-white/5"
                   : "border-transparent text-gray-500 hover:text-white hover:border-white/30 hover:bg-white/[0.03]"
               }`}
             >
@@ -423,12 +492,12 @@ const AdminLogin = ({ onCancel }) => {
 const isAdminPath = () => /^\/admin\/?$/.test(window.location.pathname);
 
 const LoadingScreen = ({ label = "Connecting to studio" }) => (
-  <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center">
+  <div className="min-h-screen bg-base text-white flex items-center justify-center">
     <StyleBlock />
     <Backdrop />
     <div className="relative z-10 flex flex-col items-center gap-4">
       <div className="flex items-center gap-2.5 text-[10px] font-mono text-gray-400 tracking-[0.35em] uppercase">
-        <span className="live-dot inline-block w-1.5 h-1.5 rounded-full" style={{ background: "#e10600" }} />
+        <span className="live-dot inline-block w-1.5 h-1.5 rounded-full" style={{ background: "var(--accent)" }} />
         {label}
       </div>
       <div className="w-40 h-px bg-white/10 overflow-hidden">
@@ -439,7 +508,7 @@ const LoadingScreen = ({ label = "Connecting to studio" }) => (
 );
 
 const ErrorScreen = ({ error }) => (
-  <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center px-6">
+  <div className="min-h-screen bg-base text-white flex items-center justify-center px-6">
     <div className="max-w-lg border border-red-900/50 bg-red-950/20 p-6">
       <div className="text-[10px] font-mono text-red-500 tracking-widest uppercase mb-2">
         ✕ DATABASE ERROR
@@ -481,6 +550,7 @@ function AdminApp() {
   const isStaff = userId && staffCheck.userId === userId ? staffCheck.ok : null;
 
   const shop = useShopData({ staff: isStaff === true });
+  useEffect(() => { applyTheme(shop.settings, { suffix: "Admin" }); }, [shop.settings]);
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -491,7 +561,7 @@ function AdminApp() {
 
   if (!session) {
     return (
-      <div className="min-h-screen bg-[#060607]">
+      <div className="min-h-screen bg-base">
         <StyleBlock />
         <Backdrop />
         <Toaster />
@@ -502,7 +572,7 @@ function AdminApp() {
 
   if (!isStaff) {
     return (
-      <div className="min-h-screen bg-[#060607] text-white flex items-center justify-center px-6">
+      <div className="min-h-screen bg-base text-white flex items-center justify-center px-6">
         <StyleBlock />
         <Backdrop />
         <div className="relative z-10 glass max-w-md p-8 text-center">
@@ -522,7 +592,7 @@ function AdminApp() {
   if (shop.error) return <ErrorScreen error={shop.error} />;
 
   return (
-    <div className="min-h-screen bg-[#060607] text-gray-100">
+    <div className="min-h-screen bg-base text-gray-100">
       <StyleBlock />
       <Backdrop />
       <Toaster />
@@ -536,6 +606,7 @@ function AdminApp() {
 // ── Public site: welcome / book / track ─────────────────────
 function PublicApp() {
   const shop = useShopData();
+  useEffect(() => { applyTheme(shop.settings); }, [shop.settings]);
 
   const [view, setView] = useState("home"); // home | book | track | done
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -567,7 +638,8 @@ function PublicApp() {
 
     setConfirmation({
       booking: data,
-      packageLabel: pkg ? `${pkg.brand} ${pkg.name}` : "—",
+      packageLabel: pkg ? `${pkg.brand || ""} ${pkg.name}`.trim() : "—",
+      onRequest: !!pkg?.price_on_request,
     });
     setView("done");
     return true;
@@ -577,10 +649,16 @@ function PublicApp() {
   if (shop.error) return <ErrorScreen error={shop.error} />;
 
   return (
-    <div className="min-h-screen bg-[#060607] text-gray-100">
+    <div className="min-h-screen bg-base text-gray-100">
       <StyleBlock />
       <Backdrop />
       <Toaster />
+
+      {shop.settings?.demo_notice && (
+        <div className="fixed bottom-0 inset-x-0 z-40 bg-accent text-black text-[10px] sm:text-[11px] font-mono uppercase tracking-widest text-center px-3 py-1.5 print:hidden">
+          {shop.settings.demo_notice}
+        </div>
+      )}
 
       {/* Floating hamburger */}
       <button
@@ -624,7 +702,7 @@ function PublicApp() {
       )}
       {view === "track" && (
         <div className="relative z-10">
-          <TrackingView packages={shop.packages} stages={shop.stages} />
+          <TrackingView packages={shop.packages} stages={shop.stages} addons={shop.addons} settings={shop.settings} />
         </div>
       )}
       {view === "done" && confirmation && (
