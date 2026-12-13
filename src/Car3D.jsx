@@ -191,7 +191,7 @@ export default function Car3D({
       uOrigin: { value: uOrigin }, uRad: { value: uRad }, uAlpha: { value: uAlpha },
       uHover: { value: -1 }, uTime: { value: 0 }, uLift: { value: 1 },
       uFilm: { value: new THREE.Color(lookRef.current.filmColor) }, uTint: { value: 0 },
-      uAccent: { value: accent.clone() }, uDebug: { value: window.__zoneDebug ? 1 : 0 },
+      uAccent: { value: accent.clone() }, uHolo: { value: 1 }, uDebug: { value: window.__zoneDebug ? 1 : 0 },
     };
 
     const state = { P: null, size: new THREE.Vector3(1, 1.5, LENGTH), centroids: [], samples: [], baseMat: null, filmMat: null, mesh: null, film: null, albedo: null };
@@ -330,6 +330,7 @@ export default function Car3D({
       if (!dragging && Math.abs(vyaw) > 0.0003) { view.yaw += vyaw; vyaw *= 0.93; active = true; }
       if (dragging) active = true;
       if (stepZones(dt)) active = true;
+      if (shared.uHolo.value > 0 && state.mesh && !reduceMotion) active = true; // hologram scanlines keep moving
       shared.uTime.value = now / 1000;
       placeCamera();
       renderer.render(scene, camera);
@@ -371,8 +372,13 @@ export default function Car3D({
       baseMat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, shared);
         sh.vertexShader = VERT_COMMON + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvObj = position; vObjN = normal; vUv0 = uv;");
-        sh.fragmentShader = COMMON + "\nfloat gPaint;\nint gZone;\n" + sh.fragmentShader
+        sh.fragmentShader = COMMON + `
+          float gPaint; int gZone; float gAlb;
+          uniform vec3 uOrigin[${NZ}]; uniform float uRad[${NZ}]; uniform float uAlpha[${NZ}];
+          uniform int uHover; uniform float uTime; uniform vec3 uAccent; uniform float uHolo;
+        ` + sh.fragmentShader
           .replace("#include <map_fragment>", `#include <map_fragment>
+            gAlb = lum(diffuseColor.rgb);
             vec3 q = tvu(vObj); gZone = classifyZone(q.x, q.y, q.z, outN(vObj, normalize(vObjN)));
             gPaint = gZone == -2 ? 0.0 : paintMask(diffuseColor.rgb);
             diffuseColor.rgb = repaint(diffuseColor.rgb, gZone);`)
@@ -383,7 +389,32 @@ export default function Car3D({
           .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
             #ifdef USE_CLEARCOAT
             material.clearcoat *= gPaint;
-            #endif`);
+            #endif`)
+          .replace("#include <opaque_fragment>", `#include <opaque_fragment>
+            // Hologram: the car is a glowing blueprint until film lands on a panel,
+            // then that panel materialises as real paint under the film.
+            if (uHolo > 0.0) {
+              float cov = 0.0;
+              if (gZone >= 0) {
+                float e = uRad[gZone] - distance(vObj, uOrigin[gZone]);
+                cov = smoothstep(-0.004, 0.012, e) * uAlpha[gZone];
+              }
+              vec3 hq = tvu(vObj);
+              vec3 Nv = normalize(normal);
+              float fres = pow(1.0 - clamp(abs(dot(Nv, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+              float zf = float(gZone);
+              float cut = clamp((abs(dFdx(zf)) + abs(dFdy(zf))) * 3.0, 0.0, 1.0);
+              float detail = clamp(abs(dFdx(gAlb)) + abs(dFdy(gAlb)), 0.0, 1.0) * 6.0;
+              float scan = 0.88 + 0.12 * smoothstep(0.3, 1.0, sin(gl_FragCoord.y * 1.4 - uTime * 5.0));
+              float sweep = smoothstep(0.06, 0.0, abs(fract(hq.y * 0.6 - uTime * 0.22) - 0.5) - 0.44);
+              bool panel = gZone >= 0;
+              float hov = (uHover == gZone && panel) ? 1.0 : 0.0;
+              float body = panel ? 0.035 : (gZone == -2 ? 0.02 : 0.012);
+              vec3 holo = uAccent * (body + fres * (panel ? 0.5 : 0.25) + cut * 1.1 + detail * 0.45 + sweep * 0.18 + hov * 0.22);
+              holo *= scan;
+              holo += vec3(gAlb) * 0.035; // faint trace of the real surface
+              gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, holo, uHolo), gl_FragColor.rgb, cov);
+            }`);
       };
 
       // Film: same surface, drawn on top, alive only where a zone is covered
