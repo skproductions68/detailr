@@ -9,7 +9,9 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { formatMoney } from "./currency";
 import { supabase } from "./supabase";
-import { packagePrice, meshBridge, panelLabel, sizeClasses, BODY_TYPES, normalizeBodyType } from "./shopLogic";
+import { packagePrice, meshBridge, meshFor, panelLabel, sizeClasses, BODY_TYPES, normalizeBodyType } from "./shopLogic";
+import { finishFor, carFinish, FINISH_LABEL, FILM_COLOURS, PAINTS, defaultFilmColour } from "./finish";
+import FinishFX from "./FinishFX";
 
 const Car3D = lazy(() => import("./Car3D"));
 gsap.registerPlugin(useGSAP);
@@ -81,6 +83,35 @@ const SpecLine = ({ items }) => {
   );
 };
 
+const ColourPicker = ({ label, options, value, onChange, small, className = "" }) => (
+  <div className={className}>
+    <p className="field-label">{label}: <span className="text-white">{value.name}</span></p>
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
+      {options.map((o) => {
+        const on = o.name === value.name;
+        return (
+          <button
+            key={o.name}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={o.name}
+            title={o.name}
+            onClick={() => onChange(o)}
+            className={`relative rounded-full grid place-items-center transition-transform active:scale-95 ${small ? "w-10 h-10" : "w-11 h-11"}`}
+          >
+            <span
+              className={`block rounded-full border ${small ? "w-7 h-7" : "w-8 h-8"} ${on ? "border-white" : "border-white/20"}`}
+              style={{ background: `radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.45), transparent 42%), ${o.hex}` }}
+            />
+            {on && <span className="absolute inset-0 rounded-full border-2 border-accent" aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
 // ═══════════════════════════════════════════════════════════
 
 export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
@@ -142,8 +173,58 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const pkg = packages.find((p) => p.id === form.packageId);
   const categories = useMemo(() => [...new Set(packages.map((p) => p.category || "Packages"))], [packages]);
   const [category, setCategory] = useState(null);
-  const activeCategory = categories.includes(category) ? category : categories[0];
-  const categoryPackages = packages.filter((p) => (p.category || "Packages") === activeCategory);
+  const activeCategory = categories.includes(category) ? category : (pkg?.category || categories[0]);
+  const activeIndex = Math.max(0, categories.indexOf(activeCategory));
+
+  // Film finish preview: the page and the car take the chosen film's look
+  const finish = finishFor(pkg);
+  const [paint, setPaint] = useState(PAINTS[0]);
+  const [filmColour, setFilmColour] = useState(FILM_COLOURS[1]);
+  const pickPackage = (p) => {
+    setForm((f) => ({ ...f, packageId: p.id, panels: p.panel_select ? f.panels : [] }));
+    if (finishFor(p) === "colour" && p.id !== form.packageId) setFilmColour(defaultFilmColour(p));
+    setErrors({});
+  };
+
+  // Swipe between categories: one scroll-snap page per category
+  const pagesRef = useRef(null);
+  const pageRefs = useRef([]);
+  const [pagesH, setPagesH] = useState(null);
+  const scrollToCategory = (i, smooth = true) => {
+    const el = pagesRef.current;
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ left: i * el.clientWidth, behavior: smooth && !reduce ? "smooth" : "auto" });
+  };
+  const onPagesScroll = () => {
+    const el = pagesRef.current;
+    if (!el || !el.clientWidth) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    if (categories[i] && categories[i] !== activeCategory) setCategory(categories[i]);
+  };
+  useEffect(() => {
+    if (step !== 2) return;
+    // open on the chosen package's page without animating
+    scrollToCategory(activeIndex, false);
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (step !== 2) return;
+    const page = pageRefs.current[activeIndex];
+    if (!page) return;
+    const ro = new ResizeObserver(() => setPagesH(page.offsetHeight));
+    ro.observe(page);
+    return () => ro.disconnect();
+  }, [step, activeIndex]);
+  const tabsRef = useRef(null);
+  const [ink, setInk] = useState({ x: 0, w: 0 });
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const tab = tabs?.querySelector(`[data-i="${activeIndex}"]`);
+    if (!tab) return;
+    setInk({ x: tab.offsetLeft, w: tab.offsetWidth });
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    tabs.scrollTo({ left: tab.offsetLeft - tabs.clientWidth / 2 + tab.offsetWidth / 2, behavior: reduce ? "auto" : "smooth" });
+  }, [activeIndex, step, categories.length]);
 
   const pricing = useMemo(() => {
     const add = form.addons.reduce((acc, id) => acc + (Number(addons.find((a) => a.id === id)?.price) || 0), 0);
@@ -156,7 +237,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const bridge = meshBridge(panels, form.panels);
   const meshLabels = useMemo(() => {
     const m = {};
-    panels.forEach((p) => { if (p.mesh_id) (m[p.mesh_id] = m[p.mesh_id] || []).push(panelLabel(p)); });
+    panels.forEach((p) => { const k = meshFor(p); if (k) (m[k] = m[k] || []).push(panelLabel(p)); });
     return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.join(" + ")]));
   }, [panels]);
   const togglePanel = (id) => setForm((f) => ({ ...f, panels: f.panels.includes(id) ? f.panels.filter((x) => x !== id) : [...f.panels, id] }));
@@ -191,7 +272,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
     if (step < 4) { go(step + 1); return; }
     if (submitting) return;
     setSubmitting(true);
-    await onSubmit(form);
+    await onSubmit({ ...form, filmNote: finish === "colour" ? `${filmColour.name} film` : "" });
     setSubmitting(false);
   };
 
@@ -207,6 +288,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-8 pt-4 sm:pt-8 pb-40">
+      <FinishFX finish={finish} filmColor={filmColour.hex} />
       <h1 className="sr-only">Book a session</h1>
       <StepRail step={step} labels={rail} onJump={go} />
 
@@ -284,50 +366,93 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
             <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Prices shown for your {form.vehicle.size}.</p>
 
             {categories.length > 1 && (
-              <div className="mt-6 -mx-5 px-5 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Service type">
-                {categories.map((c) => (
-                  <button key={c} type="button" className="chip shrink-0" aria-pressed={c === activeCategory} onClick={() => setCategory(c)}>{c}</button>
-                ))}
+              <div className="mt-6 -mx-5 sm:mx-0 relative">
+                <div ref={tabsRef} className="relative px-5 sm:px-0 flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-[color:var(--line-soft)]" role="tablist" aria-label="Service type">
+                  {categories.map((c, i) => (
+                    <button
+                      key={c}
+                      data-i={i}
+                      type="button"
+                      role="tab"
+                      id={`tab-${i}`}
+                      aria-selected={c === activeCategory}
+                      aria-controls={`page-${i}`}
+                      onClick={() => { setCategory(c); scrollToCategory(i); }}
+                      className={`shrink-0 min-h-[48px] px-3.5 text-[15px] transition-colors ${c === activeCategory ? "text-white font-semibold" : "text-[color:var(--ink-3)] hover:text-white"}`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                  <span aria-hidden="true" className="absolute bottom-[-1px] h-[2px] bg-accent rounded-full transition-[transform,width] duration-300 ease-[var(--ease-out)]" style={{ width: ink.w, transform: `translateX(${ink.x}px)`, left: 0 }} />
+                </div>
+                {activeIndex < categories.length - 1 && (
+                  <p className="sm:hidden px-5 mt-2 text-[13px] text-[color:var(--ink-3)]">Swipe for {categories[activeIndex + 1]} →</p>
+                )}
               </div>
             )}
 
             {packages.length === 0 ? (
               <div className="sheet mt-6 p-8 text-[15px] text-[color:var(--ink-2)]">No services are set up yet. The studio can add them in admin.</div>
             ) : (
-              <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {categoryPackages.map((p) => {
-                  const sel = form.packageId === p.id;
-                  const price = packagePrice(p, form.vehicle.size, sizeMultipliers);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      aria-pressed={sel}
-                      onClick={() => { setForm((f) => ({ ...f, packageId: p.id, panels: p.panel_select ? f.panels : [] })); setErrors({}); }}
-                      className="sheet p-5 text-left flex flex-col gap-3 min-h-[168px]"
-                    >
-                      <div>
-                        {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
-                        <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
-                      </div>
-                      <div className="text-[22px] font-semibold text-white tnum">{price === null ? "On request" : fmt(price)}</div>
-                      {p.description && <p className="text-[14px] leading-relaxed text-[color:var(--ink-2)]">{p.description}</p>}
-                      {(p.features || []).length > 0 && (
-                        <ul className="grid gap-1.5">
-                          {p.features.slice(0, 4).map((f, i) => (
-                            <li key={i} className="flex gap-2 text-[14px] text-[color:var(--ink-2)]">
-                              <Check size={15} className={`mt-[3px] shrink-0 ${sel ? "text-[color:var(--accent-text)]" : "text-[color:var(--ink-3)]"}`} aria-hidden="true" />{f}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="mt-auto pt-1">
-                        <SpecLine items={[p.material, p.microns && `${p.microns} µm`, p.duration, p.warranty && `${p.warranty} warranty`]} />
-                      </div>
-                    </button>
-                  );
-                })}
+              <div ref={pagesRef} onScroll={onPagesScroll} className="pages mt-5 -mx-5 sm:mx-0" style={pagesH ? { height: pagesH } : undefined}>
+                {categories.map((cat, ci) => (
+                  <div
+                    key={cat}
+                    ref={(el) => { pageRefs.current[ci] = el; }}
+                    id={`page-${ci}`}
+                    role="tabpanel"
+                    aria-labelledby={`tab-${ci}`}
+                    aria-hidden={ci !== activeIndex}
+                    inert={ci !== activeIndex}
+                    className="page px-5 sm:px-0"
+                  >
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-1">
+                      {packages.filter((p) => (p.category || "Packages") === cat).map((p) => {
+                        const sel = form.packageId === p.id;
+                        const price = packagePrice(p, form.vehicle.size, sizeMultipliers);
+                        const f = finishFor(p);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={sel}
+                            onClick={() => pickPackage(p)}
+                            className="sheet p-5 text-left flex flex-col gap-3 min-h-[168px]"
+                          >
+                            <div>
+                              {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
+                              <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
+                            </div>
+                            <div className="text-[22px] font-semibold text-white tnum">{price === null ? "On request" : fmt(price)}</div>
+                            {p.description && <p className="text-[14px] leading-relaxed text-[color:var(--ink-2)]">{p.description}</p>}
+                            {(p.features || []).length > 0 && (
+                              <ul className="grid gap-1.5">
+                                {p.features.slice(0, 4).map((ft, i) => (
+                                  <li key={i} className="flex gap-2 text-[14px] text-[color:var(--ink-2)]">
+                                    <Check size={15} className={`mt-[3px] shrink-0 ${sel ? "text-[color:var(--accent-text)]" : "text-[color:var(--ink-3)]"}`} aria-hidden="true" />{ft}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            <div className="mt-auto pt-1">
+                              <SpecLine items={[f && FINISH_LABEL[f], p.material, p.microns && `${p.microns} µm`, p.duration, p.warranty && `${p.warranty} warranty`]} />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
+            )}
+
+            {finish === "colour" && (
+              <ColourPicker label="Film colour" options={FILM_COLOURS} value={filmColour} onChange={setFilmColour} className="mt-6" />
+            )}
+            {finish && (
+              <p className="mt-5 text-[14px] text-[color:var(--ink-2)]" aria-live="polite">
+                Previewing <span className="text-white">{finish === "colour" ? `${filmColour.name} colour film` : FINISH_LABEL[finish].toLowerCase()}</span> on this page.
+              </p>
             )}
             {errors.pkg && <p className="field-error mt-4" role="alert">{errors.pkg}</p>}
           </section>
@@ -348,8 +473,15 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                       onToggle={(meshId) => setForm((f) => ({ ...f, panels: meshBridge(panels, f.panels).toggleMesh(meshId) }))}
                       availableIds={bridge.availableIds}
                       labels={meshLabels}
+                      finish={carFinish(finish)}
+                      filmColor={filmColour.hex}
+                      paint={paint.hex}
                     />
                   </Suspense>
+                </div>
+                <div className="mt-4 flex flex-wrap items-start gap-x-8 gap-y-4">
+                  <ColourPicker label="Your paint" options={PAINTS} value={paint} onChange={setPaint} small />
+                  {finish === "colour" && <ColourPicker label="Film colour" options={FILM_COLOURS} value={filmColour} onChange={setFilmColour} small />}
                 </div>
                 <div className="mt-5 flex items-baseline justify-between gap-3">
                   <p className="text-[15px] text-white"><span className="tnum">{form.panels.length}</span> of <span className="tnum">{panels.length}</span> panels</p>
@@ -442,7 +574,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
             <aside className="sheet sheet-raised p-5 sm:p-6" aria-label="Booking summary">
               {[
                 ["Car", `${carLabel}${form.vehicle.reg ? ` · ${form.vehicle.reg}` : ""}`, 1],
-                ["Service", pkg ? `${`${pkg.brand || ""} ${pkg.name}`.trim()}` : "", 2],
+                ["Service", pkg ? `${`${pkg.brand || ""} ${pkg.name}`.trim()}${finish === "colour" ? ` · ${filmColour.name}` : ""}` : "", 2],
                 usesPanels ? ["Panels", form.panels.length ? form.panels.map((id) => panelLabel(panels.find((p) => p.id === id) || { id })).join(", ") : "None chosen yet", 3] : null,
                 ["Extras", form.addons.length ? form.addons.map((id) => addons.find((a) => a.id === id)?.name).filter(Boolean).join(", ") : "None", 3],
                 form.date ? ["Day", dateLabel, null] : null,

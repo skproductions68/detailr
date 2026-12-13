@@ -521,7 +521,7 @@ function PublicApp() {
 
     setConfirmation({
       booking: data,
-      packageLabel: pkg ? `${pkg.brand || ""} ${pkg.name}`.trim() : "—",
+      packageLabel: pkg ? `${`${pkg.brand || ""} ${pkg.name}`.trim()}${form.filmNote ? ` (${form.filmNote})` : ""}` : "—",
       onRequest: !!pkg?.price_on_request,
     });
     navigate("done");

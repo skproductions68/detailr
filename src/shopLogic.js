@@ -34,10 +34,22 @@ export function sizeClasses(settings) {
 // Map DB panels onto Car3D meshes. Several panels may share one mesh
 // (e.g. front and rear doors both light the door mesh until Phase 2 adds
 // per-body-type meshes); panels without a mesh are picked from the chips.
+// Panels saved without a 3D zone still light up when their id names one.
+const MESH_FALLBACK = {
+  hood: "Bonnet", bonnet: "Bonnet",
+  front_bumper: "Front Bumper", rear_bumper: "Rear Bumper",
+  front_fenders: "Front Fenders", rear_fenders: "Rear Fenders", rear_quarters: "Rear Fenders",
+  rocker_panels: "Rocker Panels", side_skirts: "Rocker Panels",
+  headlights: "Headlights", taillights: "Taillights", side_mirrors: "Side Mirrors",
+  a_pillars: "Pillar", roof: "Roof", boot: "Trunk", trunk: "Trunk", tailgate: "Trunk", spoiler: "Spoiler",
+};
+export const meshFor = (p) => p?.mesh_id || MESH_FALLBACK[p?.id] || null;
+
 export function meshBridge(panels = [], selected = []) {
   const byMesh = {};
   panels.forEach((p) => {
-    if (p.mesh_id) (byMesh[p.mesh_id] = byMesh[p.mesh_id] || []).push(p.id);
+    const m = meshFor(p);
+    if (m) (byMesh[m] = byMesh[m] || []).push(p.id);
   });
   const availableIds = Object.keys(byMesh);
   const selectedMeshes = availableIds.filter((m) => byMesh[m].some((id) => selected.includes(id)));

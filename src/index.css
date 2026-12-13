@@ -218,6 +218,152 @@ input:-webkit-autofill:focus {
   .cut-path { stroke-dashoffset: 0 !important; }
 }
 
+/* ── Film finish preview (src/FinishFX.jsx) ───────────────────
+   Choosing a film restyles the page in that film: gloss adds a wet sheen,
+   matte flattens everything under a fine grain, frosted satin blurs the mat,
+   colour runs stripes around the frame, tint smokes the screen from the top. */
+:root {
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain-mid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .3 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --film-colour: #00a3e0;
+  --stripes: repeating-linear-gradient(115deg,
+    #c8102e 0 22px, #ff6a13 22px 44px, #f5c400 44px 66px, #8fd400 66px 88px,
+    #00a3e0 88px 110px, #5b2a86 110px 132px, #e9e8e4 132px 154px);
+}
+
+.fx-ambient { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+.fx-ambient > * { position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s var(--ease-out); }
+/* content must sit above the ambient layer */
+html[data-finish] main, html[data-finish] header { position: relative; z-index: 10; }
+
+/* Gloss: a soft light bar drifting across, and wet-looking sheets */
+.fx-ambient-gloss {
+  background: linear-gradient(112deg, transparent 38%, rgb(255 255 255 / 0.045) 47%, rgb(255 255 255 / 0.075) 50%, rgb(255 255 255 / 0.045) 53%, transparent 62%);
+  background-size: 260% 100%;
+  animation: glossDrift 11s ease-in-out infinite alternate;
+}
+@keyframes glossDrift { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+html[data-finish="gloss"] .fx-ambient-gloss { opacity: 1; }
+html[data-finish="gloss"] .sheet {
+  background-image:
+    linear-gradient(225deg, transparent calc(var(--cut) * 0.7071 - 0.75px), var(--line) calc(var(--cut) * 0.7071 - 0.75px), var(--line) calc(var(--cut) * 0.7071 + 0.25px), transparent calc(var(--cut) * 0.7071 + 0.25px)),
+    linear-gradient(170deg, rgb(255 255 255 / 0.085), rgb(255 255 255 / 0.015) 38%, transparent 60%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.10);
+}
+html[data-finish="gloss"] .sheet[aria-pressed="true"] {
+  background-image:
+    linear-gradient(225deg, var(--accent) calc(var(--cut) * 0.7071 + 0.25px), transparent calc(var(--cut) * 0.7071 + 0.25px)),
+    linear-gradient(170deg, rgb(255 255 255 / 0.12), transparent 55%);
+}
+html[data-finish="gloss"] .btn-primary { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.28), transparent 55%); }
+
+/* Matte: grain over everything, no sheen, softer contrast */
+.fx-ambient-matte { background-image: var(--grain-mid); background-size: 180px; mix-blend-mode: overlay; }
+html[data-finish="matte"] .fx-ambient-matte { opacity: 0.35; }
+html[data-finish="matte"] .mat { opacity: 0.35; transition: opacity 0.6s; }
+html[data-finish="matte"] .sheet {
+  background-image:
+    linear-gradient(225deg, transparent calc(var(--cut) * 0.7071 - 0.75px), var(--line) calc(var(--cut) * 0.7071 - 0.75px), var(--line) calc(var(--cut) * 0.7071 + 0.25px), transparent calc(var(--cut) * 0.7071 + 0.25px)),
+    var(--grain);
+  background-size: auto, 180px;
+  background-color: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.09);
+}
+html[data-finish="matte"] .sheet[aria-pressed="true"] { border-color: rgb(var(--accent-rgb) / 0.6); background-color: rgb(var(--accent-rgb) / 0.07); }
+html[data-finish="matte"] .btn-primary { filter: saturate(0.62) brightness(0.96); }
+html[data-finish="matte"] .display { letter-spacing: -0.02em; }
+
+/* Frosted satin: the mat behind blurs, sheets turn to frosted glass */
+.fx-ambient-frost {
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgb(255 255 255 / 0.10), transparent 60%),
+    radial-gradient(60% 50% at 100% 100%, rgb(200 225 255 / 0.07), transparent 70%),
+    radial-gradient(60% 50% at 0% 100%, rgb(200 225 255 / 0.06), transparent 70%);
+}
+html[data-finish="satin"] .fx-ambient-frost { opacity: 1; }
+html[data-finish="satin"] .sheet {
+  background-color: rgb(255 255 255 / 0.075);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border-color: rgb(255 255 255 / 0.2);
+  background-image:
+    linear-gradient(225deg, transparent calc(var(--cut) * 0.7071 - 0.75px), rgb(255 255 255 / 0.2) calc(var(--cut) * 0.7071 - 0.75px), rgb(255 255 255 / 0.2) calc(var(--cut) * 0.7071 + 0.25px), transparent calc(var(--cut) * 0.7071 + 0.25px)),
+    var(--grain);
+  background-size: auto, 220px;
+}
+html[data-finish="satin"] .sheet[aria-pressed="true"] { background-color: rgb(var(--accent-rgb) / 0.12); border-color: rgb(var(--accent-rgb) / 0.8); }
+
+/* Colour: stripes of film run round the frame and across the mat */
+.fx-ambient-colour .fx-stripes {
+  position: absolute; inset: -20%;
+  background: var(--stripes);
+  opacity: 0.07;
+  transform: rotate(-8deg);
+  -webkit-mask: linear-gradient(105deg, transparent 22%, #000 32%, #000 40%, transparent 48%, transparent 60%, #000 68%, #000 74%, transparent 82%);
+          mask: linear-gradient(105deg, transparent 22%, #000 32%, #000 40%, transparent 48%, transparent 60%, #000 68%, #000 74%, transparent 82%);
+}
+.fx-ambient-colour .fx-frame {
+  position: absolute; inset: 0;
+  padding: 5px;
+  background: var(--stripes);
+  background-size: 154px 154px;
+  animation: stripeRun 6s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+@media (min-width: 640px) { .fx-ambient-colour .fx-frame { padding: 7px; } }
+@keyframes stripeRun { to { background-position: 154px 0; } }
+html[data-finish="colour"] .fx-ambient-colour { opacity: 1; }
+html[data-finish="colour"] .sheet[aria-pressed="true"] {
+  border-color: var(--film-colour);
+  background-color: color-mix(in srgb, var(--film-colour) 14%, transparent);
+  background-image: linear-gradient(225deg, var(--film-colour) calc(var(--cut) * 0.7071 + 0.25px), transparent calc(var(--cut) * 0.7071 + 0.25px));
+}
+
+/* Tint: smoked from the top like a sun strip, darker sheets */
+.fx-ambient-tint {
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.72) 0, rgb(0 0 0 / 0.45) 16%, rgb(0 0 0 / 0.32) 40%, rgb(0 0 0 / 0.28) 100%);
+}
+html[data-finish="tint"] .fx-ambient-tint { opacity: 1; }
+html[data-finish="tint"] .sheet { background-color: rgb(0 0 0 / 0.38); border-color: rgb(255 255 255 / 0.09); }
+html[data-finish="tint"] .sheet[aria-pressed="true"] { background-color: rgb(var(--accent-rgb) / 0.06); border-color: rgb(var(--accent-rgb) / 0.7); }
+
+/* The film being pulled across the screen when the finish changes */
+.fx-wipe { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
+.fx-wipe-film { position: absolute; inset: 0; }
+.fx-wipe-film[data-look="gloss"] { background: linear-gradient(100deg, rgb(255 255 255 / 0.03), rgb(255 255 255 / 0.12) 70%, rgb(255 255 255 / 0.2)); }
+.fx-wipe-film[data-look="matte"] { background: rgb(170 170 170 / 0.12) var(--grain-mid); background-size: 180px; }
+.fx-wipe-film[data-look="satin"] { background: rgb(255 255 255 / 0.1); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.fx-wipe-film[data-look="colour"] { background: var(--stripes); opacity: 0.4; }
+.fx-wipe-film[data-look="tint"] { background: linear-gradient(180deg, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.55)); }
+.fx-wipe-edge {
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 18px 4px rgb(var(--accent-rgb) / 0.7), 0 0 60px 12px rgb(var(--accent-rgb) / 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-ambient-gloss, .fx-ambient-colour .fx-frame { animation: none; }
+}
+
+/* ── Service pages: swipe between categories ──────────────── */
+.pages {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  transition: height 0.35s var(--ease-out);
+  align-items: flex-start;
+}
+.pages::-webkit-scrollbar { display: none; }
+.pages > .page { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+
 /* ── Print: receipt only ──────────────────────────────────── */
 #print-receipt { display: none; }
 @media print {
