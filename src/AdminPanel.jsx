@@ -8,7 +8,9 @@ import {
   LogOut, Droplets, Wind, Sparkles, Trash2, Plus, Save, X, ArrowUp, ArrowDown,
   Car, Package, Tag, ListOrdered, Layers, SlidersHorizontal, LayoutGrid, Settings as Cog,
   CalendarDays, ChevronLeft, ChevronRight, Camera, ImagePlus, Loader2,
+  Sun, Users, ShieldCheck, BarChart3,
 } from "lucide-react";
+import { TodayTab, CustomersTab, WarrantiesTab, ReportsTab } from "./admin/Ops";
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
@@ -24,7 +26,7 @@ const Badge = ({ children, type = "neutral" }) => {
     success: "bg-green-900/40 text-green-400 border border-green-800",
     process: "bg-blue-900/40 text-blue-400 border border-blue-800",
   };
-  return <span className={`px-2 py-0.5 text-xs font-mono rounded-sm ${s[type]}`}>{children}</span>;
+  return <span className={`inline-block px-2 py-0.5 text-[12px] rounded-full ${s[type]}`}>{children}</span>;
 };
 
 const Field = ({ label, children }) => (
@@ -64,7 +66,7 @@ const Btn = ({ children, primary, onClick, danger, className = "", disabled, ico
 // PIPELINE TAB (Kanban)
 // ═══════════════════════════════════════════════════════════
 
-const PipelineTab = ({ bookings, stages, packages, settings }) => {
+const PipelineTab = ({ bookings, stages, packages, settings, onOpen }) => {
   const [dropZone, setDropZone] = useState(null);
 
   const stageNames = stages.map((s) => s.name);
@@ -97,25 +99,26 @@ const PipelineTab = ({ bookings, stages, packages, settings }) => {
 
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+      <h1 className="display text-white text-[2rem] mb-5">Jobs</h1>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-8">
         {[
-          ["Active Bays",       `${stats.active} / ${settings.bay_limit}`, "text-white"],
-          ["Ready for Pickup",  stats.ready,                                "text-green-400"],
-          ["Total in System",   bookings.length,                            "text-white"],
-        ].map(([label, val, cls]) => (
-          <div key={label} className="bg-black border border-white/8 p-6">
-            <div className="text-[11px] text-gray-500 uppercase mb-1 tracking-wider">{label}</div>
-            <div className={`text-3xl font-light ${cls}`}>{val}</div>
+          ["Open jobs",        `${stats.active}`],
+          ["Finished",         stats.ready],
+          ["All bookings",     bookings.length],
+        ].map(([label, val]) => (
+          <div key={label} className="sheet p-3 sm:p-5 min-w-0">
+            <div className="text-[12px] sm:text-[13px] text-[color:var(--ink-2)]">{label}</div>
+            <div className="text-[20px] sm:text-[26px] font-semibold text-white tnum mt-1">{val}</div>
           </div>
         ))}
       </div>
 
-      <div className="overflow-x-auto pb-4">
-        <div className="flex gap-4 min-w-max">
+      <div className="overflow-x-auto pb-4 snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0">
+        <div className="flex gap-3 min-w-max">
           {stages.map((stage) => (
             <div
               key={stage.id}
-              className={`w-72 flex-shrink-0 p-2 transition-colors ${
+              className={`w-[78vw] sm:w-72 flex-shrink-0 p-2 rounded-[var(--radius)] snap-start transition-colors ${
                 dropZone === stage.name ? "border border-dashed border-white/30 bg-white/3" : "border border-transparent"
               }`}
               onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}
@@ -128,8 +131,8 @@ const PipelineTab = ({ bookings, stages, packages, settings }) => {
               onDragEnter={() => setDropZone(stage.name)}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropZone(null); }}
             >
-              <div className="text-[11px] font-bold text-gray-500 uppercase mb-4 pl-1 border-l-2 border-white/20 select-none">
-                {stage.name} <span className="text-gray-700">({grouped[stage.name]?.length || 0})</span>
+              <div className="text-[14px] font-medium text-white mb-3 pl-1 select-none">
+                {stage.name} <span className="text-[color:var(--ink-3)] tnum">{grouped[stage.name]?.length || 0}</span>
               </div>
               <div className="space-y-3">
                 {grouped[stage.name]?.map((b) => {
@@ -139,7 +142,7 @@ const PipelineTab = ({ bookings, stages, packages, settings }) => {
                       key={b.id}
                       draggable
                       onDragStart={(e) => e.dataTransfer.setData("bookingId", b.id.toString())}
-                      className="bg-black border border-white/5 p-4 hover:border-white/25 transition-all cursor-grab active:cursor-grabbing group"
+                      className="sheet p-4 cursor-grab active:cursor-grabbing group"
                     >
                       <div className="flex justify-between items-start mb-1.5">
                         <span className="text-white font-medium text-sm font-mono">{b.vehicle_reg}</span>
@@ -151,10 +154,21 @@ const PipelineTab = ({ bookings, stages, packages, settings }) => {
                           <Trash2 size={12} />
                         </button>
                       </div>
-                      <div className="text-xs text-gray-400 mb-1">{b.vehicle_make} {b.vehicle_model}</div>
-                      {b.customer_name && <div className="text-[10px] text-gray-600 mb-2">{b.customer_name}</div>}
-                      <div className="text-[10px] text-gray-700 font-mono mb-2">{b.booking_date}</div>
-                      {pkg && <Badge type="neutral">{pkg.name}</Badge>}
+                      <button type="button" onClick={() => onOpen?.(b)} className="block w-full text-left">
+                        <div className="text-[14px] text-[color:var(--ink-2)] mb-0.5">{b.vehicle_make} {b.vehicle_model}</div>
+                        {b.customer_name && <div className="text-[13px] text-[color:var(--ink-3)]">{b.customer_name}</div>}
+                        <div className="text-[13px] text-[color:var(--ink-3)] tnum mb-2">{b.booking_date}</div>
+                        {pkg && <Badge type="neutral">{pkg.name}</Badge>}
+                      </button>
+                      {(() => {
+                        const i = stageNames.indexOf(b.status);
+                        const next = stageNames[i + 1];
+                        return next ? (
+                          <button type="button" onClick={() => moveBooking(b.id, next)} className="chip !min-h-[34px] !text-[13px] mt-3 w-full justify-center">
+                            Move to {next} <ChevronRight size={14} aria-hidden="true" />
+                          </button>
+                        ) : null;
+                      })()}
                     </div>
                   );
                 })}
@@ -1100,7 +1114,7 @@ const PhotosSection = ({ booking, stages }) => {
 };
 
 // Edit modal for a single booking
-const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], onClose }) => {
+const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], currency, onClose }) => {
   const [edit, setEdit] = useState(booking);
   const [saving, setSaving] = useState(false);
 
@@ -1135,6 +1149,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
         booking_date:   edit.booking_date,
         status:         edit.status,
         panels:         edit.panels || [],
+        total_price:    Math.max(0, Math.round(Number(edit.total_price) || 0)),
       })
       .eq("id", booking.id);
     setSaving(false);
@@ -1151,8 +1166,8 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
   const pkg = packages.find((p) => p.id === edit.package_id);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center px-6 py-10 overflow-y-auto" onClick={onClose}>
-      <div className="w-full max-w-2xl border border-white/15 bg-black p-6 relative" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-start sm:items-center justify-center px-3 sm:px-6 py-4 sm:py-10 overflow-y-auto" onClick={onClose}>
+      <div className="w-full max-w-2xl border border-white/15 bg-black rounded-[var(--radius-lg)] p-5 sm:p-6 relative" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-start mb-5">
           <div>
             <div className="text-[10px] font-mono text-gray-600 tracking-widest uppercase mb-1">Edit Appointment</div>
@@ -1189,6 +1204,9 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
             >
               {stages.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
             </select>
+          </Field>
+          <Field label={`Price (${currency || "AED"})${pkg?.price_on_request ? " · quote" : ""}`}>
+            <TextInput type="number" inputMode="numeric" min="0" value={edit.total_price ?? ""} onChange={(e) => set("total_price", e.target.value)} className="tnum" />
           </Field>
         </div>
 
@@ -1413,71 +1431,114 @@ const CalendarTab = ({ bookings, stages, packages, panels, vehicles }) => {
 // ═══════════════════════════════════════════════════════════
 
 export default function AdminPanel({ shop, onLock }) {
-  const [tab, setTab] = useState("pipeline");
+  const [tab, setTab] = useState("today");
+  const [editing, setEditing] = useState(null);
+  // keep the open booking in step with live data
+  const editingLive = editing ? shop.bookings.find((b) => b.id === editing.id) || editing : null;
 
-  const tabs = [
-    ["pipeline", "Pipeline", LayoutGrid],
-    ["calendar", "Calendar", CalendarDays],
-    ["credits",  "Credits",  ListOrdered],
-    ["vehicles", "Vehicles", Car],
-    ["packages", "Packages", Package],
-    ["addons",   "Add-ons",  Tag],
-    ["stages",   "Stages",   Layers],
-    ["panels",   "Panels",   SlidersHorizontal],
-    ["settings", "Settings", Cog],
-    ["studios",  "Demo studios", Sparkles],
+  const groups = [
+    ["Run the studio", [
+      ["today",     "Today",      Sun],
+      ["pipeline",  "Jobs",       LayoutGrid],
+      ["calendar",  "Calendar",   CalendarDays],
+      ["customers", "Customers",  Users],
+      ["warranty",  "Warranties", ShieldCheck],
+      ["reports",   "Reports",    BarChart3],
+      ["credits",   "Wash credits", ListOrdered],
+    ]],
+    ["Set up", [
+      ["packages", "Services", Package],
+      ["addons",   "Add-ons",  Tag],
+      ["vehicles", "Vehicles", Car],
+      ["panels",   "Panels",   SlidersHorizontal],
+      ["stages",   "Stages",   Layers],
+      ["settings", "Settings", Cog],
+      ["studios",  "Demo studios", Sparkles],
+    ]],
   ];
+  const all = groups.flatMap(([, items]) => items);
+  const common = { bookings: shop.bookings, stages: shop.stages, packages: shop.packages, settings: shop.settings, onOpen: setEditing };
 
   return (
-    <div className="min-h-screen bg-neutral-950 pt-16">
-      {/* Topbar */}
-      <div className="fixed top-0 left-0 right-0 z-20 border-b border-white/10 px-16 md:px-20 py-3 flex items-center justify-between bg-black">
-        <div className="flex items-center gap-2 text-white font-bold tracking-tighter text-sm">
-          {shop.settings?.logo_url
-            ? <img src={shop.settings.logo_url} alt="" className="h-5 w-auto object-contain" />
-            : <div className="w-2.5 h-2.5 bg-accent rounded-full animate-pulse" />}
-          ADMIN CONSOLE · {(shop.settings?.shop_name || "Detailr").toUpperCase()}
+    <div className="min-h-screen">
+      {/* Top bar */}
+      <header className="sticky top-0 z-30 bg-[rgb(var(--bg-rgb)/0.88)] backdrop-blur border-b border-[color:var(--line-soft)]">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 h-14">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {shop.settings?.logo_url
+              ? <img src={shop.settings.logo_url} alt="" className="h-6 w-auto object-contain" />
+              : <div className="w-2.5 h-2.5 bg-accent rounded-full" />}
+            <span className="text-white font-semibold truncate">{shop.settings?.shop_name || "Detailr"}</span>
+            <span className="text-[13px] text-[color:var(--ink-3)] hidden sm:inline">Studio admin</span>
+          </div>
+          <button onClick={onLock} className="chip !min-h-[36px]">
+            <LogOut size={14} aria-hidden="true" /> Sign out
+          </button>
         </div>
-        <button
-          onClick={onLock}
-          className="text-gray-500 hover:text-white text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors"
-        >
-          <LogOut size={13} /> Lock
-        </button>
-      </div>
+        {/* Phone: one scrolling row of sections */}
+        <nav className="lg:hidden overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-[color:var(--line-soft)]" aria-label="Admin sections">
+          <div className="flex gap-1 px-3 py-2 min-w-max">
+            {all.map(([key, label, Icon]) => (
+              <button key={key} type="button" className="chip !min-h-[38px]" aria-pressed={tab === key} onClick={() => setTab(key)}>
+                <Icon size={14} aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </div>
+        </nav>
+      </header>
 
-      {/* Tabs */}
-      <div className="border-b border-white/10 bg-black overflow-x-auto sticky top-12 z-10">
-        <div className="flex min-w-max">
-          {tabs.map(([key, label, Icon]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`px-5 py-3 text-xs uppercase tracking-wider flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-                tab === key
-                  ? "border-white text-white bg-white/[0.03]"
-                  : "border-transparent text-gray-500 hover:text-white"
-              }`}
-            >
-              <Icon size={13} /> {label}
-            </button>
+      <div className="flex">
+        {/* Desktop sidebar */}
+        <nav className="hidden lg:block w-60 shrink-0 sticky top-14 self-start h-[calc(100vh-3.5rem)] overflow-y-auto border-r border-[color:var(--line-soft)] px-3 py-6" aria-label="Admin sections">
+          {groups.map(([title, items]) => (
+            <div key={title} className="mb-6">
+              <p className="px-3 mb-2 text-[12px] text-[color:var(--ink-3)]">{title}</p>
+              {items.map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  aria-current={tab === key ? "page" : undefined}
+                  className={`w-full flex items-center gap-2.5 px-3 h-10 rounded-[8px] text-[14px] transition-colors ${
+                    tab === key ? "bg-[rgb(var(--accent-rgb)/0.12)] text-white" : "text-[color:var(--ink-2)] hover:text-white hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <Icon size={16} className={tab === key ? "text-[color:var(--accent-text)]" : ""} aria-hidden="true" /> {label}
+                </button>
+              ))}
+            </div>
           ))}
-        </div>
+        </nav>
+
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 lg:py-8 max-w-[1280px]">
+          {tab === "today"     && <TodayTab {...common} />}
+          {tab === "customers" && <CustomersTab {...common} />}
+          {tab === "warranty"  && <WarrantiesTab {...common} />}
+          {tab === "reports"   && <ReportsTab {...common} />}
+          {tab === "pipeline"  && <PipelineTab bookings={shop.bookings} stages={shop.stages} packages={shop.packages} settings={shop.settings} onOpen={setEditing} />}
+          {tab === "calendar"  && <CalendarTab bookings={shop.bookings} stages={shop.stages} packages={shop.packages} panels={shop.panels} vehicles={shop.vehicles} />}
+          {tab === "credits"   && <CreditsTab  bookings={shop.bookings} packages={shop.packages} />}
+          {tab === "vehicles"  && <VehiclesTab vehicles={shop.vehicles} settings={shop.settings} />}
+          {tab === "packages"  && <PackagesTab packages={shop.packages} currency={shop.settings?.currency} sizes={sizeClasses(shop.settings)} />}
+          {tab === "addons"    && <AddonsTab   addons={shop.addons} currency={shop.settings?.currency} />}
+          {tab === "stages"    && <StagesTab   stages={shop.stages} />}
+          {tab === "panels"    && <PanelsTab   panels={shop.panels} />}
+          {tab === "studios"   && <StudiosTab />}
+          {tab === "settings"  && <SettingsTab key={shop.settings?.updated_at || "settings"} settings={shop.settings} />}
+        </main>
       </div>
 
-      {/* Content */}
-      <div className="p-6 md:p-8">
-        {tab === "pipeline" && <PipelineTab bookings={shop.bookings} stages={shop.stages} packages={shop.packages} settings={shop.settings} />}
-        {tab === "calendar" && <CalendarTab bookings={shop.bookings} stages={shop.stages} packages={shop.packages} panels={shop.panels} vehicles={shop.vehicles} />}
-        {tab === "credits"  && <CreditsTab  bookings={shop.bookings} packages={shop.packages} />}
-        {tab === "vehicles" && <VehiclesTab vehicles={shop.vehicles} settings={shop.settings} />}
-        {tab === "packages" && <PackagesTab packages={shop.packages} currency={shop.settings?.currency} sizes={sizeClasses(shop.settings)} />}
-        {tab === "addons"   && <AddonsTab   addons={shop.addons} currency={shop.settings?.currency} />}
-        {tab === "stages"   && <StagesTab   stages={shop.stages} />}
-        {tab === "panels"   && <PanelsTab   panels={shop.panels} />}
-        {tab === "studios"  && <StudiosTab />}
-        {tab === "settings" && <SettingsTab key={shop.settings?.updated_at || "settings"} settings={shop.settings} />}
-      </div>
+      {editingLive && (
+        <BookingEditor
+          booking={editingLive}
+          stages={shop.stages}
+          packages={shop.packages}
+          panels={shop.panels}
+          vehicles={shop.vehicles}
+          currency={shop.settings?.currency}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
