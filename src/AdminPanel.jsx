@@ -1471,7 +1471,7 @@ const CalendarTab = ({ bookings, stages, packages, panels, vehicles }) => {
 // ROOT ADMIN PANEL
 // ═══════════════════════════════════════════════════════════
 
-export default function AdminPanel({ shop, onLock }) {
+export default function AdminPanel({ shop, onLock, demo = false }) {
   const [tab, setTab] = useState("today");
   const [editing, setEditing] = useState(null);
   // keep the open booking in step with live data
@@ -1496,7 +1496,7 @@ export default function AdminPanel({ shop, onLock }) {
       ["panels",   "Panels",   SlidersHorizontal],
       ["stages",   "Stages",   Layers],
       ["settings", "Settings", Cog],
-      ["studios",  "Demo studios", Sparkles],
+      ...(demo ? [] : [["studios",  "Demo studios", Sparkles]]),
     ]],
   ];
   const all = groups.flatMap(([, items]) => items);
@@ -1515,9 +1515,14 @@ export default function AdminPanel({ shop, onLock }) {
             <span className="text-[13px] text-[color:var(--ink-3)] hidden sm:inline">Studio admin</span>
           </div>
           <button onClick={onLock} className="chip !min-h-[36px]">
-            <LogOut size={14} aria-hidden="true" /> Sign out
+            <LogOut size={14} aria-hidden="true" /> {demo ? "Leave demo" : "Sign out"}
           </button>
         </div>
+        {demo && (
+          <p className="px-4 sm:px-6 py-1.5 text-[13px] text-[color:var(--ink-2)] border-t border-[color:var(--line-soft)]">
+            Demo with sample jobs. Try anything: changes stay on this screen and reset when you reload.
+          </p>
+        )}
         {/* Phone: one scrolling row of sections */}
         <nav className="lg:hidden overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-[color:var(--line-soft)]" aria-label="Admin sections">
           <div className="flex gap-1 px-3 py-2 min-w-max">

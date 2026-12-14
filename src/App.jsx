@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { ArrowRight, MessageCircle, MapPin, Printer } from "lucide-react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
-import { supabase } from "./supabase";
+import { supabase, DEMO_ADMIN } from "./supabase";
 import { useShopData } from "./useShopData";
 import { useStudioSkin } from "./useStudioSkin";
 import { formatMoney } from "./currency";
@@ -395,7 +395,27 @@ const AdminLogin = ({ onCancel }) => {
 const isAdminPath = () => /^\/admin\/?$/.test(window.location.pathname);
 
 export default function App() {
-  return isAdminPath() ? <AdminApp /> : <PublicApp />;
+  if (!isAdminPath()) return <PublicApp />;
+  return DEMO_ADMIN ? <DemoAdminApp /> : <AdminApp />;
+}
+
+// /admin?demo: the admin on sample jobs, no sign-in. Changes stay in the tab.
+function DemoAdminApp() {
+  const shop = useShopData({ staff: true });
+  useEffect(() => { applyTheme(shop.settings, { suffix: "Admin" }); }, [shop.settings]);
+  if (shop.loading) return <LoadingScreen label="Opening the demo" />;
+  if (shop.error) return <ErrorScreen error={shop.error} />;
+  return (
+    <div className="min-h-screen bg-base text-gray-100">
+      <Backdrop />
+      <Toaster />
+      <div className="relative z-10">
+        <Suspense fallback={<LoadingScreen label="Opening admin" />}>
+          <AdminPanel shop={shop} demo onLock={() => window.location.assign("/")} />
+        </Suspense>
+      </div>
+    </div>
+  );
 }
 
 function AdminApp() {
