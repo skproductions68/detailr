@@ -8,10 +8,29 @@
 // shown with VAT), and the VAT share is broken out on the invoice.
 
 import { finishedStageNames, panelLabel } from "../shopLogic";
+import { supabase } from "../supabase";
 
 // Standard VAT rates by currency. A studio in a country without VAT shows none.
 const VAT_BY_CURRENCY = { AED: 5, SAR: 15, BHD: 10, OMR: 5 };
-export const vatRateFor = (currency) => VAT_BY_CURRENCY[currency] || 0;
+// The studio's own rate if it set one, otherwise the usual rate for its currency.
+export const vatRateFor = (settings) =>
+  settings?.vat_rate != null && settings.vat_rate !== "" ? Number(settings.vat_rate) : VAT_BY_CURRENCY[settings?.currency] || 0;
+
+// What's been paid and what's still owed on a booking
+export function paymentState(b) {
+  const total = Number(b.total_price) || 0;
+  const paid = Number(b.amount_paid) || 0;
+  const due = Math.max(0, total - paid);
+  let label = "Not paid";
+  if (total > 0 && paid >= total) label = "Paid";
+  else if (paid > 0) label = "Part paid";
+  return { total, paid, due, label };
+}
+
+export async function loadPayments(bookingId) {
+  const { data } = await supabase.from("payments").select("*").eq("booking_id", bookingId).order("paid_at");
+  return data || [];
+}
 
 export const invoiceNumber = (b) => `INV-${String(b.id).padStart(5, "0")}`;
 
@@ -50,7 +69,8 @@ async function imageData(url) {
   }
 }
 
-export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settings = {} }) {
+export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settings = {}, payments }) {
+  if (!payments) payments = await loadPayments(b.id);
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const currency = settings.currency || "AED";
@@ -68,13 +88,15 @@ export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settin
   doc.setFont("helvetica", "bold").setFontSize(15).setTextColor(...ink);
   doc.text(settings.shop_name || "Studio", L, y + 2);
   doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...mid);
-  const studioLines = [settings.address_label || settings.city, settings.contact_phone || settings.whatsapp, settings.contact_email].filter(Boolean);
+  const studioLines = [settings.address_label || settings.city, settings.contact_phone || settings.whatsapp, settings.contact_email,
+    (settings.tax_number || "").trim() && `TRN ${settings.tax_number.trim()}`].filter(Boolean);
   studioLines.forEach((t, i) => doc.text(String(t), L, y + 8 + i * 4.5));
 
   // Invoice heading
   const issued = b.completed_at || new Date().toISOString();
   doc.setFont("helvetica", "bold").setFontSize(22).setTextColor(...ink);
-  doc.text("Invoice", R, 22, { align: "right" });
+  const trn = (settings.tax_number || "").trim();
+  doc.text(trn ? "Tax Invoice" : "Invoice", R, 22, { align: "right" });
   doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(...mid);
   doc.text(invoiceNumber(b), R, 29, { align: "right" });
   doc.text(fmtDate(issued), R, 34, { align: "right" });
@@ -139,7 +161,7 @@ export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settin
   y += 8;
 
   // Totals
-  const rate = vatRateFor(currency);
+  const rate = vatRateFor(settings);
   const tx = R - 70;
   const row = (label, value, bold) => {
     doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(bold ? 11.5 : 9.5).setTextColor(...(bold ? ink : mid));
@@ -154,7 +176,20 @@ export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settin
   }
   doc.setDrawColor(...line).line(tx, y - 3, R, y - 3);
   y += 2;
-  row("Total", money(total, currency), true);
+  row(rate ? `Total incl. VAT` : "Total", money(total, currency), true);
+
+  // Payments received and balance
+  if (payments.length) {
+    y += 2;
+    payments.forEach((p) => {
+      const label = `${p.kind === "deposit" ? "Deposit" : p.kind === "refund" ? "Refund" : "Paid"} ${new Date(p.paid_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} (${p.method})`;
+      row(label, `${p.kind === "refund" ? "" : "-"}${money(p.amount, currency)}`);
+    });
+    const paid = payments.reduce((s, p) => s + (p.kind === "refund" ? -p.amount : p.amount), 0);
+    doc.setDrawColor(...line).line(tx, y - 3, R, y - 3);
+    y += 2;
+    row("Balance due", money(Math.max(0, total - paid), currency), true);
+  }
 
   // Footer
   doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(...soft);

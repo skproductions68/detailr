@@ -10,7 +10,7 @@ import { formatMoney } from "../currency";
 import { whatsappLink } from "../theme";
 import { toast } from "../fx";
 import { finishedStageNames } from "../shopLogic";
-import { invoiceNumber, hasInvoice, vatRateFor, downloadInvoice, shareInvoice, canShareFiles } from "./invoice";
+import { invoiceNumber, hasInvoice, vatRateFor, paymentState, downloadInvoice, shareInvoice, canShareFiles } from "./invoice";
 import { Section } from "./Ops";
 
 const carOf = (b) => [b.vehicle_make, b.vehicle_model].filter(Boolean).join(" ");
@@ -60,7 +60,7 @@ export const InvoicesTab = ({ bookings, stages, packages, addons, panels, settin
   const [range, setRange] = useState("month");
   const [now] = useState(() => Date.now());
   const currency = settings?.currency;
-  const rate = vatRateFor(currency);
+  const rate = vatRateFor(settings);
   const ctx = { packages, addons, panels, settings };
 
   const d = useMemo(() => {
@@ -76,7 +76,9 @@ export const InvoicesTab = ({ bookings, stages, packages, addons, panels, settin
       : inRange;
     const invoiced = inRange.filter((b) => hasInvoice(b, stages));
     const total = invoiced.reduce((s, b) => s + Number(b.total_price), 0);
-    return { rows, total, vat: rate ? (total * rate) / (100 + rate) : 0, count: invoiced.length, missing: inRange.length - invoiced.length };
+    const due = invoiced.reduce((s, b) => s + paymentState(b).due, 0);
+    const owing = invoiced.filter((b) => paymentState(b).due > 0).length;
+    return { rows, total, due, owing, vat: rate ? (total * rate) / (100 + rate) : 0, count: invoiced.length, missing: inRange.length - invoiced.length };
   }, [bookings, stages, q, range, now, rate]);
 
   return (
@@ -88,11 +90,16 @@ export const InvoicesTab = ({ bookings, stages, packages, addons, panels, settin
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="sheet p-4 sm:p-5 min-w-0">
           <div className="text-[13px] text-[color:var(--ink-2)]">Invoiced {range === "month" ? "this month" : "in total"}</div>
           <div className="text-[22px] sm:text-[28px] font-semibold text-white tnum mt-1">{formatMoney(d.total, currency)}</div>
           <div className="text-[13px] text-[color:var(--ink-3)] tnum">{d.count} invoices</div>
+        </div>
+        <div className="sheet p-4 sm:p-5 min-w-0">
+          <div className="text-[13px] text-[color:var(--ink-2)]">Still to collect</div>
+          <div className={`text-[22px] sm:text-[28px] font-semibold tnum mt-1 ${d.due > 0 ? "text-amber-300" : "text-white"}`}>{formatMoney(d.due, currency)}</div>
+          <div className="text-[13px] text-[color:var(--ink-3)] tnum">{d.owing} unpaid</div>
         </div>
         {rate > 0 && (
           <div className="sheet p-4 sm:p-5 min-w-0">
@@ -140,7 +147,13 @@ export const InvoicesTab = ({ bookings, stages, packages, addons, panels, settin
                   </div>
                 </button>
                 <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
-                  <span className="text-white tnum min-w-[96px] sm:text-right">{Number(b.total_price) > 0 ? formatMoney(b.total_price, currency) : "—"}</span>
+                  <span className="min-w-[110px] sm:text-right">
+                    <span className="block text-white tnum">{Number(b.total_price) > 0 ? formatMoney(b.total_price, currency) : "—"}</span>
+                    {Number(b.total_price) > 0 && (() => {
+                      const ps = paymentState(b);
+                      return <span className={`block text-[13px] tnum ${ps.due > 0 ? "text-amber-300" : "text-[color:var(--accent-text)]"}`}>{ps.due > 0 ? `${formatMoney(ps.due, currency)} due` : "Paid"}</span>;
+                    })()}
+                  </span>
                   <InvoiceButtons b={b} ctx={ctx} compact />
                 </div>
               </li>

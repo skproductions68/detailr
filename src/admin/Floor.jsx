@@ -9,6 +9,8 @@ import { toast } from "../fx";
 import { floorStatus, stageProgress } from "../shopLogic";
 import { Section } from "./Ops";
 import { InvoiceButtons } from "./Invoices";
+import { paymentState } from "./invoice";
+import { formatMoney } from "../currency";
 
 const carOf = (b) => [b.vehicle_make, b.vehicle_model].filter(Boolean).join(" ");
 
@@ -180,7 +182,7 @@ export const FloorTab = ({ bookings, stages, packages, addons, panels, settings,
                       <span className="text-white font-medium tnum truncate">{b.vehicle_reg}</span>
                       <span className="text-[13px] text-[color:var(--ink-3)] truncate">{carOf(b)}</span>
                     </div>
-                    <div className="text-[13px] text-[color:var(--ink-2)] truncate">{b.status}</div>
+                    <div className="text-[13px] text-[color:var(--ink-2)] truncate">{b.status}{!b.check_in?.at && <span className="text-amber-300"> · not checked in</span>}</div>
                   </button>
                   <BaySelect b={b} bays={bays} occupied={occupied} />
                 </li>
@@ -204,7 +206,12 @@ export const FloorTab = ({ bookings, stages, packages, addons, panels, settings,
                         <span className="text-white font-medium tnum truncate">{b.vehicle_reg}</span>
                         <span className="text-[13px] text-[color:var(--ink-3)] truncate">{b.customer_name}</span>
                       </div>
-                      <div className="text-[13px] text-[color:var(--ink-2)] truncate">{carOf(b)}</div>
+                      <div className="text-[13px] text-[color:var(--ink-2)] truncate">
+                        {carOf(b)}
+                        {Number(b.total_price) > 0 && (paymentState(b).due > 0
+                          ? <span className="text-amber-300"> · {formatMoney(paymentState(b).due, settings?.currency)} to pay</span>
+                          : <span className="text-[color:var(--accent-text)]"> · Paid</span>)}
+                      </div>
                     </button>
                     <div className="flex flex-wrap items-center gap-2">
                       <InvoiceButtons b={b} ctx={ctx} compact />

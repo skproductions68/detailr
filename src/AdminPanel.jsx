@@ -14,6 +14,7 @@ import { TodayTab, CustomersTab, WarrantiesTab, ReportsTab } from "./admin/Ops";
 import { FloorTab, StageStepper } from "./admin/Floor";
 import { InvoicesTab, InvoiceButtons } from "./admin/Invoices";
 import { hasInvoice } from "./admin/invoice";
+import { CheckInSection, PaymentsSection } from "./admin/BookingExtras";
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
@@ -865,6 +866,8 @@ const SettingsTab = ({ settings }) => {
         currency: edit.currency,
         bay_limit: edit.bay_limit,
         bays: Math.max(1, Math.min(50, Number(edit.bays) || 4)),
+        tax_number: (edit.tax_number || "").trim() || null,
+        vat_rate: edit.vat_rate === "" || edit.vat_rate == null ? null : Number(edit.vat_rate),
         size_multipliers: edit.size_multipliers,
         logo_url: edit.logo_url || "",
         theme: edit.theme || {},
@@ -939,6 +942,19 @@ const SettingsTab = ({ settings }) => {
         <p className="text-[10px] text-gray-600 mt-2">
           Prices are stored as plain numbers; changing this only changes how they're displayed.
         </p>
+      </div>
+
+      <div className="border border-white/10 p-5 mb-5">
+        <h4 className="text-white text-sm uppercase tracking-wider mb-4">Tax and invoices</h4>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Tax registration number (TRN)">
+            <TextInput value={edit.tax_number || ""} onChange={(e) => setEdit({ ...edit, tax_number: e.target.value })} placeholder="15 digits, from your VAT certificate" className="tnum" />
+          </Field>
+          <Field label="VAT included in prices (%)">
+            <NumInput min="0" max="50" step="0.5" value={edit.vat_rate ?? ""} onChange={(e) => setEdit({ ...edit, vat_rate: e.target.value })} placeholder="5" className="md:w-32" />
+          </Field>
+        </div>
+        <p className="text-[12px] text-gray-500 mt-3">With a TRN, invoices are titled Tax Invoice and show it. Leave VAT empty to use the usual rate for your currency.</p>
       </div>
 
       <div className="border border-white/10 p-5 mb-5">
@@ -1264,6 +1280,9 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
             ))}
           </div>
         </div>
+
+        <CheckInSection key={`ci-${booking.id}`} booking={booking} panels={panels} />
+        <PaymentsSection booking={booking} currency={currency} />
 
         {hasInvoice(edit, stages) && (
           <div className="mt-6 pt-5 border-t border-white/10">
