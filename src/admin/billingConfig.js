@@ -6,8 +6,8 @@
 export const PADDLE = {
   environment: "sandbox", // "production" once the live account is approved
   clientToken: import.meta.env.VITE_PADDLE_CLIENT_TOKEN || "test_343ecb307b1739121fb55f552d0",
-  setupPriceId: import.meta.env.VITE_PADDLE_SETUP_PRICE_ID || "",   // AED 1,499 one-time
-  monthlyPriceId: import.meta.env.VITE_PADDLE_MONTHLY_PRICE_ID || "", // AED 399 a month
+  setupPriceId: import.meta.env.VITE_PADDLE_SETUP_PRICE_ID || "pri_01m9sjr2w3ft0mmgzm9j5xda4c",   // set-up, one-time ($409)
+  monthlyPriceId: import.meta.env.VITE_PADDLE_MONTHLY_PRICE_ID || "pri_01m9sjsjkhn4y8kh1h0c68jxbd", // monthly ($109)
 };
 
 export const paddleReady = () => Boolean(PADDLE.clientToken && PADDLE.setupPriceId && PADDLE.monthlyPriceId);

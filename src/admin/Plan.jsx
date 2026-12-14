@@ -10,10 +10,9 @@ import { PADDLE, paddleReady, loadPaddle } from "./billingConfig";
 
 const PLAN = {
   name: "Detailr Studio",
-  currency: "AED",
-  setup: 1499,
-  monthly: 399,
-  yearly: 3990,
+  // Paddle bills in US dollars; AED is shown alongside at the pegged rate.
+  setup: 409,
+  monthly: 109,
   includes: [
     "Booking site in your studio's name, with the 3D car and your real prices",
     "Customers track their car through every stage",
@@ -25,7 +24,8 @@ const PLAN = {
   ],
 };
 
-const money = (n) => `${PLAN.currency} ${n.toLocaleString("en-US")}`;
+const money = (n) => "$" + n.toLocaleString("en-US");
+const aed = (n) => "about AED " + (Math.round((n * 3.6725) / 10) * 10).toLocaleString("en-US");
 
 export function PlanTab({ settings }) {
   const ready = paddleReady();
@@ -62,7 +62,7 @@ export function PlanTab({ settings }) {
           <p className="tnum"><span className="text-white text-[2rem] font-semibold">{money(PLAN.monthly)}</span> <span className="text-[color:var(--ink-2)]">a month</span></p>
           <p className="tnum text-[color:var(--ink-2)]">{money(PLAN.setup)} one-time set-up</p>
         </div>
-        <p className="text-[14px] text-[color:var(--ink-3)] mt-1 tnum">Or {money(PLAN.yearly)} a year, two months free. Prices exclude VAT.</p>
+        <p className="text-[14px] text-[color:var(--ink-3)] mt-1 tnum">{money(PLAN.monthly)} is {aed(PLAN.monthly)}; {money(PLAN.setup)} is {aed(PLAN.setup)}. Billed in US dollars; any VAT is shown at checkout.</p>
 
         <ul className="mt-5 space-y-2">
           {PLAN.includes.map((line) => (
@@ -79,7 +79,7 @@ export function PlanTab({ settings }) {
           <p className="text-[13px] text-[color:var(--ink-3)] mt-3">
             {PADDLE.environment === "sandbox" && ready && "Test mode: use a Paddle test card, no real money moves. "}
             {ready
-              ? `Your card is charged ${money(PLAN.setup)} today plus the first month, then ${money(PLAN.monthly)} each month. Card details go to our payment provider, never to Detailr.`
+              ? `Today your card is charged ${money(PLAN.setup + PLAN.monthly)}: the set-up plus the first month. Then ${money(PLAN.monthly)} each month. Card details go to our payment provider, never to Detailr.`
               : "Card billing isn't switched on yet. Your Detailr contact will send you a payment link."}
           </p>
         </div>
