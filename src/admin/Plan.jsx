@@ -1,10 +1,12 @@
 // Plan.jsx — the studio's Detailr subscription.
-// Checkout runs on the card processor's own hosted page (a Paddle or Polar
-// checkout link), so card details never touch Detailr. The link is set in
-// VITE_BILLING_CHECKOUT_URL; until it is, the button explains that billing
-// isn't switched on yet.
+// Checkout is Paddle's own overlay, so card details never touch Detailr.
+// Paddle charges the one-time set-up and the first month together, then
+// the monthly price automatically. Settings live in billingConfig.js.
 
+import { useState } from "react";
 import { CreditCard, Check } from "lucide-react";
+import { toast } from "../fx";
+import { PADDLE, paddleReady, loadPaddle } from "./billingConfig";
 
 const PLAN = {
   name: "Detailr Studio",
@@ -23,15 +25,30 @@ const PLAN = {
   ],
 };
 
-const CHECKOUT_URL = import.meta.env.VITE_BILLING_CHECKOUT_URL || "";
 const money = (n) => `${PLAN.currency} ${n.toLocaleString("en-US")}`;
 
 export function PlanTab({ settings }) {
-  const checkout = () => {
-    if (!CHECKOUT_URL) return;
-    const url = new URL(CHECKOUT_URL);
-    if (settings?.contact_email) url.searchParams.set("customer_email", settings.contact_email);
-    window.open(url.toString(), "_blank", "noopener");
+  const ready = paddleReady();
+  const [opening, setOpening] = useState(false);
+  const checkout = async () => {
+    if (!ready || opening) return;
+    setOpening(true);
+    try {
+      const Paddle = await loadPaddle();
+      Paddle.Checkout.open({
+        items: [
+          { priceId: PADDLE.setupPriceId, quantity: 1 },
+          { priceId: PADDLE.monthlyPriceId, quantity: 1 },
+        ],
+        ...(settings?.contact_email ? { customer: { email: settings.contact_email } } : {}),
+        customData: { studio: settings?.shop_name || "" },
+        settings: { displayMode: "overlay", theme: "dark", locale: "en" },
+      });
+    } catch (e) {
+      toast(e.message || "Couldn't open the payment page.", "err");
+    } finally {
+      setOpening(false);
+    }
   };
 
   return (
@@ -56,11 +73,12 @@ export function PlanTab({ settings }) {
         </ul>
 
         <div className="mt-6 pt-5 border-t border-[color:var(--line-soft)]">
-          <button type="button" className="btn btn-primary" onClick={checkout} disabled={!CHECKOUT_URL}>
-            <CreditCard size={16} aria-hidden="true" /> Add card and start
+          <button type="button" className="btn btn-primary" onClick={checkout} disabled={!ready || opening}>
+            <CreditCard size={16} aria-hidden="true" /> {opening ? "Opening…" : "Add card and start"}
           </button>
           <p className="text-[13px] text-[color:var(--ink-3)] mt-3">
-            {CHECKOUT_URL
+            {PADDLE.environment === "sandbox" && ready && "Test mode: use a Paddle test card, no real money moves. "}
+            {ready
               ? `Your card is charged ${money(PLAN.setup)} today plus the first month, then ${money(PLAN.monthly)} each month. Card details go to our payment provider, never to Detailr.`
               : "Card billing isn't switched on yet. Your Detailr contact will send you a payment link."}
           </p>
