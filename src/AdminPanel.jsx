@@ -8,13 +8,14 @@ import {
   LogOut, Droplets, Wind, Sparkles, Trash2, Plus, Save, X, ArrowUp, ArrowDown,
   Car, Package, Tag, ListOrdered, Layers, SlidersHorizontal, LayoutGrid, Settings as Cog,
   CalendarDays, ChevronLeft, ChevronRight, Camera, ImagePlus, Loader2,
-  Sun, Users, ShieldCheck, BarChart3, Warehouse, Receipt,
+  Sun, Users, ShieldCheck, BarChart3, Warehouse, Receipt, CreditCard,
 } from "lucide-react";
 import { TodayTab, CustomersTab, WarrantiesTab, ReportsTab } from "./admin/Ops";
 import { FloorTab, StageStepper } from "./admin/Floor";
 import { InvoicesTab, InvoiceButtons } from "./admin/Invoices";
 import { hasInvoice } from "./admin/invoice";
 import { CheckInSection, PaymentsSection } from "./admin/BookingExtras";
+import { PlanTab } from "./admin/Plan";
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
@@ -1496,7 +1497,7 @@ export default function AdminPanel({ shop, onLock, demo = false }) {
       ["panels",   "Panels",   SlidersHorizontal],
       ["stages",   "Stages",   Layers],
       ["settings", "Settings", Cog],
-      ...(demo ? [] : [["studios",  "Demo studios", Sparkles]]),
+      ...(demo ? [] : [["plan", "Your plan", CreditCard], ["studios",  "Demo studios", Sparkles]]),
     ]],
   ];
   const all = groups.flatMap(([, items]) => items);
@@ -1574,6 +1575,7 @@ export default function AdminPanel({ shop, onLock, demo = false }) {
           {tab === "stages"    && <StagesTab   stages={shop.stages} />}
           {tab === "panels"    && <PanelsTab   panels={shop.panels} />}
           {tab === "studios"   && <StudiosTab />}
+          {tab === "plan"      && <PlanTab settings={shop.settings} />}
           {tab === "settings"  && <SettingsTab key={shop.settings?.updated_at || "settings"} settings={shop.settings} />}
         </main>
       </div>
