@@ -19,6 +19,7 @@ import { packageFromPrice } from "./shopLogic";
 import CutTemplate, { DEFAULT_TEMPLATE } from "./CutTemplate";
 import BookingFlow from "./BookingFlow";
 import TrackingView from "./TrackingView";
+import SocialLinks from "./SocialLinks";
 
 const AdminPanel = lazy(() => import("./AdminPanel"));
 gsap.registerPlugin(useGSAP);
@@ -213,7 +214,10 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
       )}
 
       <footer className="max-w-6xl mx-auto px-5 sm:px-8 pb-12 pt-6 border-t border-[color:var(--line-soft)] flex flex-col sm:flex-row gap-4 sm:items-center justify-between text-[14px] text-[color:var(--ink-3)]">
-        <span>{place || settings?.shop_name}</span>
+        <div className="flex flex-col gap-2">
+          <span>{place || settings?.shop_name}</span>
+          <SocialLinks links={settings?.social_links} shopName={settings?.shop_name} />
+        </div>
         {chat && (
           <a href={chat} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 min-h-[44px] text-[color:var(--ink-2)] hover:text-white">
             <MessageCircle size={16} aria-hidden="true" /> Chat on WhatsApp

@@ -876,6 +876,8 @@ const SettingsTab = ({ settings }) => {
         timezone: edit.timezone || "UTC",
         whatsapp: edit.whatsapp || "",
         address_label: edit.address_label || "",
+        social_links: String(edit.social_text ?? (edit.social_links || []).join("\n"))
+          .split(/\s+/).map((u) => u.trim()).filter((u) => /^https:\/\/\S+$/.test(u)),
         google_review_url: edit.google_review_url || "",
         promo: edit.promo?.title ? edit.promo : null,
         demo_notice: edit.demo_notice || null,
@@ -919,6 +921,9 @@ const SettingsTab = ({ settings }) => {
           <Field label="Contact Email"><TextInput value={edit.contact_email || ""} onChange={(e) => setEdit({ ...edit, contact_email: e.target.value })} /></Field>
           <Field label="WhatsApp number (with country code)"><TextInput value={edit.whatsapp || ""} onChange={(e) => setEdit({ ...edit, whatsapp: e.target.value })} placeholder="+971 50 000 0000" /></Field>
           <Field label="Address label"><TextInput value={edit.address_label || ""} onChange={(e) => setEdit({ ...edit, address_label: e.target.value })} placeholder="Street / area, City" /></Field>
+          <Field label="Social profiles (one link per line, shown as icons in the footer)">
+            <textarea rows={4} className="field" value={edit.social_text ?? (edit.social_links || []).join("\n")} onChange={(e) => setEdit({ ...edit, social_text: e.target.value })} placeholder="https://www.instagram.com/yourstudio" />
+          </Field>
           <Field label="Google review link"><TextInput value={edit.google_review_url || ""} onChange={(e) => setEdit({ ...edit, google_review_url: e.target.value })} placeholder="https://g.page/r/…/review" /></Field>
           <Field label="Locale (number and date format)"><TextInput value={edit.locale || ""} onChange={(e) => setEdit({ ...edit, locale: e.target.value })} placeholder="en-AE" /></Field>
           <Field label="Time zone"><TextInput value={edit.timezone || ""} onChange={(e) => setEdit({ ...edit, timezone: e.target.value })} placeholder="Asia/Dubai" /></Field>

@@ -157,6 +157,7 @@ export function applySkin(settings, skin) {
     city: skin.city || "",
     address_label: skin.address_label || "",
     whatsapp: skin.whatsapp || settings.whatsapp,
+    social_links: Array.isArray(skin.social_links) ? skin.social_links : [],
     google_review_url: "",
     promo: null,
     demo_notice: skin.demo_notice || `Demo prepared for ${skin.shop_name} · sample prices, not a live booking site`,
