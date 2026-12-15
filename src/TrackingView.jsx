@@ -8,7 +8,7 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { Camera, Search } from "lucide-react";
 import { supabase } from "./supabase";
 import { Lightbox } from "./fx";
-import { finishedStageNames, isVideo } from "./shopLogic";
+import { finishedStageNames, isVideo, bookingPackageIds, bookingServicesLabel } from "./shopLogic";
 
 const POLL_MS = 20000;
 
@@ -61,7 +61,8 @@ export default function TrackingView({ packages, stages, addons = [], settings }
 
   const stageNames = stages.map((s) => s.name);
   const stageIndex = booking ? stageNames.indexOf(booking.status) : -1;
-  const pkg = booking ? packages.find((p) => p.id === booking.package_id) : null;
+  const picked = booking ? bookingPackageIds(booking).map((id) => packages.find((p) => p.id === id)).filter(Boolean) : [];
+  const pkg = picked.find((p) => p.warranty) || picked[0] || null;
   const finished = finishedStageNames(stages);
 
   return (
@@ -121,8 +122,8 @@ export default function TrackingView({ packages, stages, addons = [], settings }
             </div>
             {pkg && (
               <div className="text-right flex-shrink-0">
-                <div className="text-[10px] text-gray-600 uppercase tracking-wider mb-0.5">Package</div>
-                <div className="text-xs font-mono text-gray-300">{pkg.brand} {pkg.name}</div>
+                <div className="text-[10px] text-gray-600 uppercase tracking-wider mb-0.5">{picked.length > 1 ? "Services" : "Package"}</div>
+                <div className="text-xs font-mono text-gray-300">{bookingServicesLabel(booking, packages)}</div>
               </div>
             )}
           </div>

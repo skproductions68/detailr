@@ -7,7 +7,7 @@
 // Prices are treated as VAT-inclusive (the UAE requires consumer prices to be
 // shown with VAT), and the VAT share is broken out on the invoice.
 
-import { finishedStageNames, panelLabel } from "../shopLogic";
+import { finishedStageNames, panelLabel, packageName } from "../shopLogic";
 import { supabase } from "../supabase";
 
 // Standard VAT rates by currency. A studio in a country without VAT shows none.
@@ -69,7 +69,7 @@ async function imageData(url) {
   }
 }
 
-export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settings = {}, payments }) {
+export async function buildInvoicePdf(b, { pkg, pkgs, addons = [], panels = [], settings = {}, payments }) {
   if (!payments) payments = await loadPayments(b.id);
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
@@ -126,14 +126,15 @@ export async function buildInvoicePdf(b, { pkg, addons = [], panels = [], settin
   y += 9;
 
   const total = Number(b.total_price) || 0;
-  const name = pkg ? `${pkg.brand ? `${pkg.brand} ` : ""}${pkg.name}` : b.package_id;
+  const name = pkgs?.length > 1 ? pkgs.map(packageName).join(" + ") : pkg ? packageName(pkg) : b.package_id;
   doc.setFontSize(10.5).setTextColor(...ink);
   doc.text(doc.splitTextToSize(name, 120), L + 3, y);
   doc.text(money(total, currency), R - 3, y, { align: "right" });
   y += 5.5;
   doc.setFontSize(9).setTextColor(...mid);
   const details = [];
-  if (pkg?.category) details.push(pkg.category);
+  const cats = [...new Set((pkgs?.length ? pkgs : [pkg]).map((p) => p?.category).filter(Boolean))];
+  if (cats.length) details.push(cats.join(", "));
   const nPanels = (b.panels || []).length;
   if (nPanels) {
     const labels = (b.panels || []).map((id) => panelLabel(panels.find((p) => p.id === id)) || id.replace(/_/g, " "));

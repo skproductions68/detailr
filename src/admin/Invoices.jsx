@@ -9,14 +9,15 @@ import { Download, Share2, MessageCircle, Search, Loader2 } from "lucide-react";
 import { formatMoney } from "../currency";
 import { whatsappLink } from "../theme";
 import { toast } from "../fx";
-import { finishedStageNames } from "../shopLogic";
+import { finishedStageNames, bookingPackageIds } from "../shopLogic";
 import { invoiceNumber, hasInvoice, vatRateFor, paymentState, downloadInvoice, shareInvoice, canShareFiles } from "./invoice";
 import { Section } from "./Ops";
 
 const carOf = (b) => [b.vehicle_make, b.vehicle_model].filter(Boolean).join(" ");
 
 function invoiceCtx(b, { packages = [], addons = [], panels = [], settings = {} }) {
-  return { pkg: packages.find((p) => p.id === b.package_id), addons, panels, settings };
+  const pkgs = bookingPackageIds(b).map((id) => packages.find((p) => p.id === id)).filter(Boolean);
+  return { pkg: pkgs.find((p) => p.warranty) || pkgs[0], pkgs, addons, panels, settings };
 }
 
 export const InvoiceButtons = ({ b, ctx, compact = false }) => {

@@ -49,24 +49,26 @@ export default async function handler(req, res) {
     const since = new Date(Date.now() - WINDOW_MIN * 60_000).toISOString();
     const rows = await db(
       `bookings?id=eq.${id}&alert_sent_at=is.null&created_at=gt.${encodeURIComponent(since)}` +
-        `&select=id,customer_name,customer_phone,vehicle_year,vehicle_make,vehicle_model,booking_date,package_id`,
+        `&select=id,customer_name,customer_phone,vehicle_year,vehicle_make,vehicle_model,booking_date,package_id,extra_packages`,
       key,
       { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ alert_sent_at: new Date().toISOString() }) }
     );
     const b = rows?.[0];
     if (!b) return res.status(204).end();
 
+    const ids = [...new Set([b.package_id, ...(Array.isArray(b.extra_packages) ? b.extra_packages : [])].filter(Boolean).map(String))];
     const [priv, pkg] = await Promise.all([
       db("shop_private?id=eq.1&select=alert_whatsapp", key),
-      b.package_id ? db(`packages?id=eq.${Number(b.package_id)}&select=name,brand`, key) : Promise.resolve([]),
+      ids.length ? db(`packages?id=in.(${ids.map((id) => `"${encodeURIComponent(id)}"`).join(",")})&select=id,name,brand`, key) : Promise.resolve([]),
     ]);
     const to = [...new Set((priv?.[0]?.alert_whatsapp || []).map(digits).filter((n) => n.length >= 8))];
     if (!to.length) return res.status(204).end();
 
-    const service = pkg?.[0] ? `${pkg[0].brand || ""} ${pkg[0].name}`.trim() : "-";
+    const byId = Object.fromEntries((pkg || []).map((p) => [p.id, `${p.brand || ""} ${p.name}`.trim()]));
+    const service = ids.map((id) => byId[id]).filter(Boolean).join(" + ") || "-";
     const car = [b.vehicle_year, b.vehicle_make, b.vehicle_model].filter(Boolean).join(" ");
     const params = [b.customer_name, b.customer_phone, car, service, b.booking_date, `#${b.id}`]
-      .map((t) => ({ type: "text", text: clip(t) }));
+      .map((t, i) => ({ type: "text", text: clip(t, i === 3 ? 160 : 60) }));
 
     const results = await Promise.allSettled(to.map((n) =>
       fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/messages`, {

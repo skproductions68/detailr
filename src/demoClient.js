@@ -55,8 +55,9 @@ function sampleJobs(stages, packages) {
     {
       id: 1044, created_at: at(-8), customer_name: "Layla Haddad", customer_phone: "+971 50 000 1044",
       vehicle_make: "Lexus", vehicle_model: "RX", vehicle_year: "2024", vehicle_reg: "AD 2 41175", vehicle_size: "SUV",
-      package_id: pkg("ppf_nshield_matte"), panels: fullBody, addons: ["interior_ceramic", "windshield_film"],
-      booking_date: day(-7), status: stages[finalIdx >= 0 ? finalIdx : stages.length - 1]?.name, total_price: 6999, bay: null,
+      package_id: pkg("ppf_nshield_matte"), extra_packages: ["tint_ceramic", "cer_exterior"].filter((id) => packages.some((p) => p.id === id)),
+      panels: fullBody, addons: ["interior_ceramic", "windshield_film"],
+      booking_date: day(-7), status: stages[finalIdx >= 0 ? finalIdx : stages.length - 1]?.name, total_price: 8397, bay: null,
       completed_at: at(-1, 17, 40),
       check_in: { at: at(-7), fuel: "Quarter", damage: ["hood"], odometer: 32110, damage_note: "Swirl marks on the bonnet before correction." },
     },

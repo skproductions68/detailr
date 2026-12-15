@@ -15,7 +15,7 @@ import { useStudioSkin } from "./useStudioSkin";
 import { formatMoney } from "./currency";
 import { Backdrop, Toaster, toast } from "./fx";
 import { applyTheme, applySkin, whatsappLink } from "./theme";
-import { packageFromPrice } from "./shopLogic";
+import { packageFromPrice, packageName, packagePrice } from "./shopLogic";
 import CutTemplate, { DEFAULT_TEMPLATE } from "./CutTemplate";
 import BookingFlow from "./BookingFlow";
 import TrackingView from "./TrackingView";
@@ -246,9 +246,11 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
     `Hi ${settings?.shop_name || ""}, I just booked online (${ref}).`,
     `Name: ${booking.customer_name}`,
     `Car: ${[booking.vehicle_year, booking.vehicle_make, booking.vehicle_model].filter(Boolean).join(" ")} (${booking.vehicle_reg})`,
-    `Package: ${packageLabel}`,
+    `${packageLabel.includes(" + ") ? "Services" : "Service"}: ${packageLabel}`,
     `Preferred date: ${booking.booking_date}`,
-    onRequest ? "Please send me a quote." : `Online total: ${fmt(booking.total_price)}`,
+    onRequest
+      ? booking.total_price > 0 ? `Online total: ${fmt(booking.total_price)}. Please quote the rest.` : "Please send me a quote."
+      : `Online total: ${fmt(booking.total_price)}`,
   ].join("\n");
   const wa = whatsappLink(settings?.whatsapp, waText);
 
@@ -277,7 +279,7 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
             ["Reference", <span className="tnum">{ref}</span>],
             ["Car", `${booking.vehicle_make} ${booking.vehicle_model}`],
             ["Plate", <span className="font-mono tracking-wider">{booking.vehicle_reg}</span>],
-            ["Package", packageLabel],
+            [packageLabel.includes(" + ") ? "Services" : "Service", packageLabel],
             ["Date", date],
             ["Total", <span className="tnum font-semibold">{totalLabel}</span>],
           ].map(([k, v]) => (
@@ -316,7 +318,7 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
           <strong>Booking receipt {ref}</strong><br />
           Customer: {booking.customer_name} · {booking.customer_phone}<br />
           Vehicle: {booking.vehicle_make} {booking.vehicle_model} {booking.vehicle_year ? `(${booking.vehicle_year})` : ""} · {booking.vehicle_reg}<br />
-          Package: {packageLabel}<br />
+          {packageLabel.includes(" + ") ? "Services" : "Service"}: {packageLabel}<br />
           Appointment: {date}<br />
           <span style={{ fontSize: 16 }}>Total: {totalLabel}</span>
         </div>
@@ -522,7 +524,8 @@ function PublicApp() {
   };
 
   const submitBooking = async (form) => {
-    const pkg = shop.packages.find((p) => p.id === form.packageId);
+    const picked = form.packageIds.map((id) => shop.packages.find((p) => p.id === id)).filter(Boolean);
+    const extra = form.packageIds.slice(1);
     const { data, error } = await supabase.rpc("create_booking", {
       p_customer_name:  form.customer.name,
       p_customer_phone: form.customer.phone,
@@ -531,7 +534,8 @@ function PublicApp() {
       p_vehicle_year:   form.vehicle.year,
       p_vehicle_reg:    form.vehicle.reg,
       p_vehicle_size:   form.vehicle.size,
-      p_package_id:     form.packageId,
+      p_package_id:     form.packageIds[0],
+      ...(extra.length ? { p_extra_packages: extra } : {}),
       p_panels:         form.panels,
       p_addons:         form.addons,
       p_booking_date:   form.date,
@@ -555,8 +559,11 @@ function PublicApp() {
 
     setConfirmation({
       booking: data,
-      packageLabel: pkg ? `${`${pkg.brand || ""} ${pkg.name}`.trim()}${form.filmNote ? ` (${form.filmNote})` : ""}` : "—",
-      onRequest: !!pkg?.price_on_request,
+      packageLabel: picked.length
+        ? picked.map((p) => `${packageName(p)}${form.filmNote && p.panel_select ? ` (${form.filmNote})` : ""}`).join(" + ")
+        : "—",
+      onRequest: picked.some((p) => packagePrice(p, form.vehicle.size, shop.settings?.size_multipliers) === null)
+        || form.addons.some((id) => !(Number(shop.addons.find((a) => a.id === id)?.price) > 0)),
     });
     navigate("done");
     return true;

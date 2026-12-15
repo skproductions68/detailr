@@ -9,7 +9,7 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { formatMoney } from "./currency";
 import { supabase } from "./supabase";
-import { packagePrice, meshBridge, meshFor, panelLabel, sizeClasses, BODY_TYPES, normalizeBodyType } from "./shopLogic";
+import { packagePrice, packageName, sameLine, meshBridge, meshFor, panelLabel, sizeClasses, BODY_TYPES, normalizeBodyType } from "./shopLogic";
 import { finishFor, carFinish, FINISH_LABEL, FILM_COLOURS, PAINTS, defaultFilmColour } from "./finish";
 import FinishFX from "./FinishFX";
 
@@ -140,7 +140,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const [form, setForm] = useState(() => ({
     customer: { name: "", phone: "" },
     vehicle: { make: "", model: "", year: "", reg: "", size: sizes[0] || "Sedan", body_type: "sedan" },
-    packageId: null,
+    packageIds: [],
     panels: initialPanels.filter((id) => panels.some((p) => p.id === id)),
     addons: [],
     date: "",
@@ -170,7 +170,10 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
     setVehicle({ model, ...(v ? { size: v.size, body_type: v.body_type } : {}) });
   };
 
-  const pkg = packages.find((p) => p.id === form.packageId);
+  // The cart: every service picked, in the order they were added.
+  const cart = useMemo(() => form.packageIds.map((id) => packages.find((p) => p.id === id)).filter(Boolean), [form.packageIds, packages]);
+  // The film the page previews: the first picked service that has a finish.
+  const pkg = cart.find((p) => finishFor(p)) || cart[0] || null;
   const categories = useMemo(() => [...new Set(packages.map((p) => p.category || "Packages"))], [packages]);
   const [category, setCategory] = useState(null);
   const activeCategory = categories.includes(category) ? category : (pkg?.category || categories[0]);
@@ -181,8 +184,15 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const [paint, setPaint] = useState(PAINTS[0]);
   const [filmColour, setFilmColour] = useState(FILM_COLOURS[1]);
   const pickPackage = (p) => {
-    setForm((f) => ({ ...f, packageId: p.id, panels: p.panel_select ? f.panels : [] }));
-    if (finishFor(p) === "colour" && p.id !== form.packageId) setFilmColour(defaultFilmColour(p));
+    const adding = !form.packageIds.includes(p.id);
+    setForm((f) => {
+      const ids = adding
+        ? [...f.packageIds.filter((id) => !sameLine(packages.find((x) => x.id === id), p)), p.id]
+        : f.packageIds.filter((id) => id !== p.id);
+      const keepPanels = ids.some((id) => packages.find((x) => x.id === id)?.panel_select);
+      return { ...f, packageIds: ids, panels: keepPanels ? f.panels : [] };
+    });
+    if (adding && finishFor(p) === "colour") setFilmColour(defaultFilmColour(p));
     setErrors({});
   };
 
@@ -228,12 +238,15 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
 
   const pricing = useMemo(() => {
     const add = form.addons.reduce((acc, id) => acc + (Number(addons.find((a) => a.id === id)?.price) || 0), 0);
-    if (!pkg) return { pkgPrice: 0, onRequest: false, addons: add, total: add };
-    const price = packagePrice(pkg, form.vehicle.size, sizeMultipliers);
-    return { pkgPrice: price, onRequest: price === null, addons: add, total: (price || 0) + add };
-  }, [pkg, form.vehicle.size, form.addons, addons, sizeMultipliers]);
+    const lines = cart.map((p) => ({ pkg: p, price: packagePrice(p, form.vehicle.size, sizeMultipliers) }));
+    const services = lines.reduce((acc, l) => acc + (l.price || 0), 0);
+    const quoted = lines.filter((l) => l.price === null).length
+      + form.addons.filter((id) => !(Number(addons.find((a) => a.id === id)?.price) > 0)).length;
+    return { lines, services, addons: add, quoted, onRequest: quoted > 0, total: services + add };
+  }, [cart, form.vehicle.size, form.addons, addons, sizeMultipliers]);
+  const pickedIn = (cat) => cart.filter((p) => (p.category || "Packages") === cat).length;
 
-  const usesPanels = !!pkg?.panel_select && panels.length > 0;
+  const usesPanels = cart.some((p) => p.panel_select) && panels.length > 0;
   const bridge = meshBridge(panels, form.panels);
   const meshLabels = useMemo(() => {
     const m = {};
@@ -256,7 +269,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
       if (!form.vehicle.model.trim()) e.model = "Choose the model.";
       if (!form.vehicle.reg.trim()) e.reg = "Enter your registration plate.";
     }
-    if (n === 2 && !form.packageId) e.pkg = "Choose a service to continue.";
+    if (n === 2 && !form.packageIds.length) e.pkg = "Choose at least one service to continue.";
     if (n === 4) {
       if (!form.date) e.date = "Choose a day.";
       else if (isFull) e.date = "That day is fully booked. Pick another.";
@@ -276,10 +289,10 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
     setSubmitting(false);
   };
 
-  const totalText = !pkg
+  const totalText = !cart.length
     ? null
     : pricing.onRequest
-      ? pricing.addons > 0 ? `${fmt(pricing.addons)} + quote` : "Quote on WhatsApp"
+      ? pricing.total > 0 ? `${fmt(pricing.total)} + quote` : "Quote on WhatsApp"
       : fmt(pricing.total);
 
   const rail = ["Car", "Service", usesPanels ? "Panels" : "Extras", "Confirm"];
@@ -362,8 +375,8 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
         {/* ── 2. Service ─────────────────────────── */}
         {step === 2 && (
           <section aria-labelledby="s2">
-            <h2 id="s2" className="display text-white text-[clamp(2rem,6vw,3rem)]">Choose a service</h2>
-            <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Prices shown for your {form.vehicle.size}.</p>
+            <h2 id="s2" className="display text-white text-[clamp(2rem,6vw,3rem)]">Choose your services</h2>
+            <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Pick as many as you like, from any tab. Prices are for your {form.vehicle.size} and add up into one total.</p>
 
             {categories.length > 1 && (
               <div className="mt-6 -mx-5 sm:mx-0 relative">
@@ -381,6 +394,11 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                       className={`shrink-0 min-h-[48px] px-3.5 text-[15px] transition-colors ${c === activeCategory ? "text-white font-semibold" : "text-[color:var(--ink-3)] hover:text-white"}`}
                     >
                       {c}
+                      {pickedIn(c) > 0 && (
+                        <span className="ml-1.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-accent text-[12px] font-semibold tnum align-[1px]" style={{ color: "var(--on-accent)" }} aria-label={`${pickedIn(c)} picked`}>
+                          {pickedIn(c)}
+                        </span>
+                      )}
                     </button>
                   ))}
                   <span aria-hidden="true" className="absolute bottom-[-1px] h-[2px] bg-accent rounded-full transition-[transform,width] duration-300 ease-[var(--ease-out)]" style={{ width: ink.w, transform: `translateX(${ink.x}px)`, left: 0 }} />
@@ -408,7 +426,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                   >
                     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-1">
                       {packages.filter((p) => (p.category || "Packages") === cat).map((p) => {
-                        const sel = form.packageId === p.id;
+                        const sel = form.packageIds.includes(p.id);
                         const price = packagePrice(p, form.vehicle.size, sizeMultipliers);
                         const f = finishFor(p);
                         return (
@@ -419,9 +437,14 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                             onClick={() => pickPackage(p)}
                             className="sheet p-5 text-left flex flex-col gap-3 min-h-[168px]"
                           >
-                            <div>
-                              {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
-                              <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
+                                <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
+                              </div>
+                              <span className={`mt-0.5 w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${sel ? "bg-accent border-transparent" : "border-white/30"}`} aria-hidden="true">
+                                {sel && <Check size={15} style={{ color: "var(--on-accent)" }} strokeWidth={3} />}
+                              </span>
                             </div>
                             <div className="text-[22px] font-semibold text-white tnum">{price === null ? "On request" : fmt(price)}</div>
                             {p.description && <p className="text-[14px] leading-relaxed text-[color:var(--ink-2)]">{p.description}</p>}
@@ -443,6 +466,26 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {cart.length > 0 && (
+              <div className="sheet mt-6 p-4 sm:p-5" aria-live="polite">
+                <div className="text-[13px] text-[color:var(--ink-3)]">In your booking</div>
+                <ul className="mt-2 grid gap-1">
+                  {pricing.lines.map(({ pkg: p, price }) => (
+                    <li key={p.id} className="flex items-start justify-between gap-3 py-2 border-b border-[color:var(--line-soft)] last:border-0">
+                      <span className="min-w-0">
+                        <span className="block text-[15px] text-white leading-snug">{packageName(p)}</span>
+                        <span className="block text-[13px] text-[color:var(--ink-3)]">{p.category || "Service"}</span>
+                      </span>
+                      <span className="flex flex-col items-end shrink-0">
+                        <span className="text-[15px] text-white tnum">{price === null ? "Quote" : fmt(price)}</span>
+                        <button type="button" onClick={() => pickPackage(p)} className="text-[13px] text-[color:var(--ink-3)] hover:text-white min-h-[36px] -mr-1 px-1" aria-label={`Remove ${packageName(p)}`}>Remove</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -574,7 +617,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
             <aside className="sheet sheet-raised p-5 sm:p-6" aria-label="Booking summary">
               {[
                 ["Car", `${carLabel}${form.vehicle.reg ? ` · ${form.vehicle.reg}` : ""}`, 1],
-                ["Service", pkg ? `${`${pkg.brand || ""} ${pkg.name}`.trim()}${finish === "colour" ? ` · ${filmColour.name}` : ""}` : "", 2],
+                [cart.length > 1 ? "Services" : "Service", cart.map((p) => `${packageName(p)}${finishFor(p) === "colour" ? ` · ${filmColour.name}` : ""}`).join(", "), 2],
                 usesPanels ? ["Panels", form.panels.length ? form.panels.map((id) => panelLabel(panels.find((p) => p.id === id) || { id })).join(", ") : "None chosen yet", 3] : null,
                 ["Extras", form.addons.length ? form.addons.map((id) => addons.find((a) => a.id === id)?.name).filter(Boolean).join(", ") : "None", 3],
                 form.date ? ["Day", dateLabel, null] : null,
@@ -592,7 +635,9 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                 </div>
               ))}
               <div className="pt-4 grid gap-1.5 text-[15px]">
-                <div className="flex justify-between text-[color:var(--ink-2)]"><span>{pkg?.name || "Service"}</span><span className="tnum">{pricing.onRequest ? "On request" : fmt(pricing.pkgPrice)}</span></div>
+                {pricing.lines.map(({ pkg: p, price }) => (
+                  <div key={p.id} className="flex justify-between gap-4 text-[color:var(--ink-2)]"><span className="min-w-0">{packageName(p)}</span><span className="tnum shrink-0">{price === null ? "Quote" : fmt(price)}</span></div>
+                ))}
                 {pricing.addons > 0 && <div className="flex justify-between text-[color:var(--ink-2)]"><span>Extras</span><span className="tnum">+ {fmt(pricing.addons)}</span></div>}
                 <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-[color:var(--line-soft)]">
                   <span className="text-white font-medium">Total</span>

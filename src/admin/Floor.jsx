@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "../supabase";
 import { toast } from "../fx";
-import { floorStatus, stageProgress } from "../shopLogic";
+import { floorStatus, stageProgress, bookingServicesLabel } from "../shopLogic";
 import { Section } from "./Ops";
 import { InvoiceButtons } from "./Invoices";
 import { paymentState } from "./invoice";
@@ -151,7 +151,7 @@ export const FloorTab = ({ bookings, stages, packages, addons, panels, settings,
                             <span className="text-white font-semibold tnum truncate">{b.vehicle_reg}</span>
                             <span className="text-[13px] text-[color:var(--ink-3)] truncate">{b.customer_name}</span>
                           </div>
-                          <div className="text-[14px] text-[color:var(--ink-2)] truncate">{carOf(b)}{byId[b.package_id] ? ` · ${byId[b.package_id].name}` : ""}</div>
+                          <div className="text-[14px] text-[color:var(--ink-2)] truncate">{carOf(b)}{byId[b.package_id] ? ` · ${bookingServicesLabel(b, byId)}` : ""}</div>
                         </button>
                         <Progress stages={stages} b={b} />
                         <StageStepper b={b} stages={stages} />

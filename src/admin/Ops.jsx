@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { MessageCircle, Search, Download, ShieldCheck, ChevronRight } from "lucide-react";
 import { formatMoney } from "../currency";
 import { whatsappLink } from "../theme";
-import { finishedStageNames, floorStatus } from "../shopLogic";
+import { finishedStageNames, floorStatus, bookingPackageIds, bookingServicesLabel } from "../shopLogic";
 
 // ── Shared helpers ─────────────────────────────────────────
 const DAY = 86400000;
@@ -52,7 +52,7 @@ const Empty = ({ children }) => (
   <div className="sheet p-6 text-[14px] text-[color:var(--ink-3)]">{children}</div>
 );
 
-const JobRow = ({ b, pkg, currency, right, onOpen }) => (
+const JobRow = ({ b, services, currency, right, onOpen }) => (
   <li>
     <button
       type="button"
@@ -64,7 +64,7 @@ const JobRow = ({ b, pkg, currency, right, onOpen }) => (
           <span className="text-white font-medium truncate">{b.customer_name || "No name"}</span>
           <span className="text-[13px] text-[color:var(--ink-3)] tnum shrink-0">{b.vehicle_reg}</span>
         </div>
-        <div className="text-[13px] text-[color:var(--ink-2)] truncate">{carOf(b)} · {pkgLabel(pkg)}</div>
+        <div className="text-[13px] text-[color:var(--ink-2)] truncate">{carOf(b)} · {services || "—"}</div>
       </div>
       {right ?? (
         <span className="text-[14px] text-white tnum shrink-0">{b.total_price > 0 ? formatMoney(b.total_price, currency) : "Quote"}</span>
@@ -95,7 +95,7 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
     const baysUsed = new Set(bookings.filter((b) => b.bay && ["waiting", "working", "ready"].includes(where(b.status))).map((b) => b.bay)).size;
     const arriving = open.filter((b) => b.booking_date === today && b.status === firstStage);
     const ready = bookings.filter((b) => stages.find((s) => s.is_final)?.name === b.status);
-    const quotes = open.filter((b) => byId[b.package_id]?.price_on_request && !(b.total_price > 0));
+    const quotes = open.filter((b) => bookingPackageIds(b).some((id) => byId[id]?.price_on_request) && !(b.total_price > 0));
     const weekEnd = iso(now + 7 * DAY);
     const upcoming = open
       .filter((b) => b.booking_date > today && b.booking_date <= weekEnd)
@@ -146,8 +146,8 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
           {d.quotes.length === 0 ? <Empty>Every price-on-request booking has a price.</Empty> : (
             <List>
               {d.quotes.map((b) => (
-                <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
-                  right={<WaButton phone={b.customer_phone} label="Quote" text={`Hi ${b.customer_name || ""}, thanks for booking ${pkgLabel(byId[b.package_id])} for your ${carOf(b)} with ${shop}. Your price is: `} />} />
+                <JobRow key={b.id} b={b} services={bookingServicesLabel(b, byId)} currency={currency} onOpen={onOpen}
+                  right={<WaButton phone={b.customer_phone} label="Quote" text={`Hi ${b.customer_name || ""}, thanks for booking ${bookingServicesLabel(b, byId)} for your ${carOf(b)} with ${shop}. Your price is: `} />} />
               ))}
             </List>
           )}
@@ -157,7 +157,7 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
           {d.ready.length === 0 ? <Empty>No cars waiting for collection.</Empty> : (
             <List>
               {d.ready.map((b) => (
-                <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
+                <JobRow key={b.id} b={b} services={bookingServicesLabel(b, byId)} currency={currency} onOpen={onOpen}
                   right={<WaButton phone={b.customer_phone} label="Tell them" text={`Hi ${b.customer_name || ""}, your ${carOf(b)} is ready to collect from ${shop}.`} />} />
               ))}
             </List>
@@ -168,7 +168,7 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
           {d.inBay.length === 0 ? <Empty>No cars in progress.</Empty> : (
             <List>
               {d.inBay.map((b) => (
-                <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
+                <JobRow key={b.id} b={b} services={bookingServicesLabel(b, byId)} currency={currency} onOpen={onOpen}
                   right={<span className="text-[13px] shrink-0 max-w-[45%] text-right"><span className="block text-[color:var(--accent-text)] truncate">{b.status}</span>{b.bay && <span className="block text-[color:var(--ink-3)]">Bay {b.bay}</span>}</span>} />
               ))}
             </List>
@@ -179,11 +179,11 @@ export const TodayTab = ({ bookings, stages, packages, settings, onOpen }) => {
           {d.arriving.length + d.upcoming.length + d.overdue.length === 0 ? <Empty>Nothing booked for the coming week.</Empty> : (
             <List>
               {d.overdue.map((b) => (
-                <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
+                <JobRow key={b.id} b={b} services={bookingServicesLabel(b, byId)} currency={currency} onOpen={onOpen}
                   right={<span className="text-[13px] text-amber-300 shrink-0">Missed {fmtDay(b.booking_date, { day: "numeric", month: "short" })}</span>} />
               ))}
               {[...d.arriving, ...d.upcoming].map((b) => (
-                <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
+                <JobRow key={b.id} b={b} services={bookingServicesLabel(b, byId)} currency={currency} onOpen={onOpen}
                   right={<span className="text-[13px] text-[color:var(--ink-2)] shrink-0 tnum">{b.booking_date === today ? "Today" : fmtDay(b.booking_date)}</span>} />
               ))}
             </List>
@@ -272,7 +272,7 @@ export const CustomersTab = ({ bookings, packages, settings, onOpen }) => {
                 {isOpen && (
                   <ul className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
                     {c.jobs.map((b) => (
-                      <JobRow key={b.id} b={b} pkg={byId[b.package_id]} currency={currency} onOpen={onOpen}
+                      <JobRow key={b.id} b={b} services={bookingServicesLabel(b, byId)} currency={currency} onOpen={onOpen}
                         right={<span className="text-[13px] text-[color:var(--ink-2)] tnum shrink-0">{fmtDay(b.booking_date, { day: "numeric", month: "short", year: "2-digit" })}</span>} />
                     ))}
                     {c.phone && <li className="px-4 py-3 text-[13px] text-[color:var(--ink-3)] tnum">{c.phone}</li>}
@@ -305,7 +305,7 @@ function buildWarranties(bookings, packages, stages, now) {
   return bookings
     .filter((b) => finished.has(b.status))
     .map((b) => {
-      const pkg = byId[b.package_id];
+      const pkg = bookingPackageIds(b).map((id) => byId[id]).find((p) => p && PROTECTION.test(`${p.category} ${p.name} ${p.film_type || ""}`));
       if (!pkg || !PROTECTION.test(`${pkg.category} ${pkg.name} ${pkg.film_type || ""}`)) return null;
       const start = new Date(b.completed_at || `${b.booking_date}T00:00:00`).getTime();
       const years = warrantyYears(pkg.warranty);
@@ -450,13 +450,13 @@ export const ReportsTab = ({ bookings, packages, settings }) => {
       const c = p?.category || "Other";
       cats[c] = cats[c] || { name: c, value: 0, jobs: 0 };
       cats[c].value += v; cats[c].jobs += 1;
-      const n = pkgLabel(p);
+      const n = bookingServicesLabel(b, byId) || pkgLabel(p);
       pk[n] = pk[n] || { name: n, value: 0, jobs: 0 };
       pk[n].value += v; pk[n].jobs += 1;
     });
     const total = inRange.reduce((s, b) => s + (Number(b.total_price) || 0), 0);
     const priced = inRange.filter((b) => b.total_price > 0);
-    const quoted = inRange.filter((b) => byId[b.package_id]?.price_on_request && !(b.total_price > 0)).length;
+    const quoted = inRange.filter((b) => bookingPackageIds(b).some((id) => byId[id]?.price_on_request) && !(b.total_price > 0)).length;
     return {
       months, total, jobs: inRange.length, avg: priced.length ? total / priced.length : 0, quoted,
       cats: Object.values(cats).sort((a, b) => b.value - a.value),
@@ -470,7 +470,7 @@ export const ReportsTab = ({ bookings, packages, settings }) => {
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [head, ...r.rows.map((b) => {
       const p = byId[b.package_id];
-      return [b.id, b.booking_date, b.status, b.customer_name, b.customer_phone, carOf(b), b.vehicle_reg, pkgLabel(p), p?.category, b.total_price || 0];
+      return [b.id, b.booking_date, b.status, b.customer_name, b.customer_phone, carOf(b), b.vehicle_reg, bookingServicesLabel(b, byId) || pkgLabel(p), [...new Set(bookingPackageIds(b).map((id) => byId[id]?.category).filter(Boolean))].join(" + "), b.total_price || 0];
     })].map((row) => row.map(esc).join(","));
     const blob = new Blob([lines.join("\n")], { type: "text/csv" });
     const a = document.createElement("a");

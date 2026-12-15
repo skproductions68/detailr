@@ -133,3 +133,28 @@ export const MESH_IDS = Object.keys(MESH_LABELS);
 
 // Stage media can be a photo or a short video clip.
 export const isVideo = (url) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url || "");
+
+// Every service on a booking: package_id first, then extra_packages.
+export function bookingPackageIds(b) {
+  const extra = Array.isArray(b?.extra_packages) ? b.extra_packages : [];
+  return [...new Set([b?.package_id, ...extra].filter(Boolean))];
+}
+
+// "Nippon N-Shield Gloss · Full Body"
+export const packageName = (p) => (p ? `${p.brand ? `${p.brand} ` : ""}${p.name}`.trim() : "");
+
+// One line naming every service on a booking.
+export function bookingServicesLabel(b, packages = []) {
+  const byId = Array.isArray(packages) ? Object.fromEntries(packages.map((p) => [p.id, p])) : packages || {};
+  return bookingPackageIds(b).map((id) => packageName(byId[id]) || id).join(" + ");
+}
+
+// Two tiers of the same service replace each other in the cart; anything
+// else adds up. Tiers share category and brand and are either two films for
+// the same panels (Nippon gloss vs matte) or levels such as the Essential /
+// Advanced / Ultimate interior detail. Exterior and interior ceramic from
+// the same brand are different services, so both stay.
+const TIER = /^(essential|basic|standard|advanced|ultimate|premium|pro|bronze|silver|gold|platinum)\b/i;
+export const sameLine = (a, b) =>
+  !!a && !!b && a.id !== b.id && !!a.brand && a.brand === b.brand && (a.category || "") === (b.category || "")
+  && ((a.panel_select && b.panel_select) || (TIER.test(a.name || "") && TIER.test(b.name || "")));

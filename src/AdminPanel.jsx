@@ -22,7 +22,7 @@ import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
 import { NEUTRAL_THEME } from "./theme";
-import { finishedStageNames, packageFromPrice, panelLabel, meshBridge, isVideo, sizeClasses, BODY_TYPES, MESH_IDS, MESH_LABELS, normalizeBodyType } from "./shopLogic";
+import { finishedStageNames, bookingPackageIds, bookingServicesLabel, packageFromPrice, panelLabel, meshBridge, isVideo, sizeClasses, BODY_TYPES, MESH_IDS, MESH_LABELS, normalizeBodyType } from "./shopLogic";
 import StudiosTab from "./StudiosTab";
 const Car3D = lazy(() => import("./Car3D"));
 
@@ -165,7 +165,7 @@ const PipelineTab = ({ bookings, stages, packages, onOpen }) => {
                         <div className="text-[14px] text-[color:var(--ink-2)] mb-0.5">{b.vehicle_make} {b.vehicle_model}</div>
                         {b.customer_name && <div className="text-[13px] text-[color:var(--ink-3)]">{b.customer_name}</div>}
                         <div className="text-[13px] text-[color:var(--ink-3)] tnum mb-2">{b.booking_date}</div>
-                        {pkg && <Badge type="neutral">{pkg.name}</Badge>}
+                        {pkg && <Badge type="neutral">{bookingPackageIds(b).length > 1 ? `${pkg.name} +${bookingPackageIds(b).length - 1}` : pkg.name}</Badge>}
                         {b.bay && <div className="mt-2 text-[13px] text-[color:var(--ink-2)]">Bay {b.bay}</div>}
                       </button>
                       <div className="mt-3">
@@ -1210,6 +1210,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
   };
 
   const pkg = packages.find((p) => p.id === edit.package_id);
+  const anyQuote = bookingPackageIds(edit).some((id) => packages.find((p) => p.id === id)?.price_on_request);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-start sm:items-center justify-center px-3 sm:px-6 py-4 sm:py-10 overflow-y-auto" onClick={onClose}>
@@ -1218,7 +1219,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
           <div>
             <div className="text-[10px] font-mono text-gray-600 tracking-widest uppercase mb-1">Edit Appointment</div>
             <h3 className="text-xl text-white font-light font-mono">{edit.vehicle_reg}</h3>
-            {pkg && <div className="text-xs text-gray-500 mt-0.5">{pkg.brand} {pkg.name}</div>}
+            {pkg && <div className="text-xs text-gray-500 mt-0.5">{bookingServicesLabel(edit, packages)}</div>}
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-white"><X size={18} /></button>
         </div>
@@ -1251,7 +1252,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
               {stages.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
             </select>
           </Field>
-          <Field label={`Price (${currency || "AED"})${pkg?.price_on_request ? " · quote" : ""}`}>
+          <Field label={`Price (${currency || "AED"})${anyQuote ? " · quote" : ""}`}>
             <TextInput type="number" inputMode="numeric" min="0" value={edit.total_price ?? ""} onChange={(e) => set("total_price", e.target.value)} className="tnum" />
           </Field>
           <Field label="Bay">
