@@ -113,7 +113,7 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
 
   return (
     <main ref={root} className="relative z-10">
-      <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 sm:pt-12 pb-16 grid lg:grid-cols-[1.05fr,0.95fr] gap-x-16 gap-y-10 items-center">
+      <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 sm:pt-12 pb-16 grid lg:grid-cols-[minmax(0,1.05fr),minmax(0,0.95fr)] gap-x-16 gap-y-10 items-center">
         <div className="lg:col-start-1 lg:row-start-1">
           <h1 className="display text-white text-[clamp(2.7rem,9vw,5.6rem)]">
             <span className="block overflow-hidden pb-[0.06em]"><span className="w-line block">{settings?.shop_name || "Your Studio"}</span></span>
@@ -146,7 +146,7 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
         </div>
 
         {/* The cut template: the page's working demo */}
-        <div className="relative lg:col-start-2 lg:row-start-1 lg:row-span-2">
+        <div className="relative min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">
           <div className="sheet sheet-raised p-4 sm:p-6">
             <div className="flex items-baseline justify-between gap-3 mb-2">
               <span className="text-[15px] font-medium text-white">Where do you want film?</span>
@@ -159,7 +159,7 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
               className="w-full max-h-[46vh] lg:max-h-[520px] mx-auto block"
             />
             <div className="min-h-[44px] mt-2 flex items-center justify-between gap-3">
-              <p className="text-[14px] text-[color:var(--ink-2)] truncate">
+              <p className="min-w-0 text-[14px] text-[color:var(--ink-2)] truncate">
                 {pickedLabels.length ? pickedLabels.join(", ") : "Your choice carries into the booking."}
               </p>
               {picked.length > 0 && (
@@ -541,6 +541,16 @@ function PublicApp() {
       const friendly = BOOKING_ERRORS.find(([re]) => re.test(error.message || ""))?.[1];
       toast(friendly || "We couldn't save the booking. Check your details and try again.", "err");
       return false;
+    }
+
+    // Tell the studio on WhatsApp (server side; quietly does nothing until set up).
+    if (data?.id) {
+      fetch("/api/booking-alert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: data.id }),
+        keepalive: true,
+      }).catch(() => {});
     }
 
     setConfirmation({

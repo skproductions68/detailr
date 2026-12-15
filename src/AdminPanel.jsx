@@ -16,6 +16,8 @@ import { InvoicesTab, InvoiceButtons } from "./admin/Invoices";
 import { hasInvoice } from "./admin/invoice";
 import { CheckInSection, PaymentsSection } from "./admin/BookingExtras";
 import { PlanTab } from "./admin/Plan";
+import { AlertBell, NewBookingBanner } from "./admin/Alerts";
+import { useNewBookingAlerts } from "./admin/useNewBookingAlerts";
 import { supabase } from "./supabase";
 import { formatMoney, CURRENCIES } from "./currency";
 import { toast, Lightbox } from "./fx";
@@ -853,6 +855,14 @@ const PromoSection = ({ edit, setEdit }) => {
 const SettingsTab = ({ settings }) => {
   const [edit, setEdit] = useState(settings);
   const [saving, setSaving] = useState(false);
+  const [alertText, setAlertText] = useState(null); // null until loaded; staff-only table
+
+  useEffect(() => {
+    let live = true;
+    supabase.from("shop_private").select("alert_whatsapp").eq("id", 1).maybeSingle()
+      .then(({ data }) => { if (live) setAlertText((data?.alert_whatsapp || []).join("\n")); });
+    return () => { live = false; };
+  }, []);
 
   const save = async () => {
     setSaving(true);
@@ -884,8 +894,14 @@ const SettingsTab = ({ settings }) => {
         updated_at: new Date().toISOString(),
       })
       .eq("id", 1);
+    let alertError = null;
+    if (!error && alertText !== null) {
+      const nums = alertText.split(/[\n,]+/).map((n) => n.trim()).filter((n) => n.replace(/\D/g, "").length >= 8);
+      ({ error: alertError } = await supabase.from("shop_private")
+        .update({ alert_whatsapp: nums, updated_at: new Date().toISOString() }).eq("id", 1));
+    }
     setSaving(false);
-    if (error) toast(error.message, "err");
+    if (error || alertError) toast((error || alertError).message, "err");
     else toast("Settings saved");
   };
 
@@ -923,6 +939,9 @@ const SettingsTab = ({ settings }) => {
           <Field label="Address label"><TextInput value={edit.address_label || ""} onChange={(e) => setEdit({ ...edit, address_label: e.target.value })} placeholder="Street / area, City" /></Field>
           <Field label="Social profiles (one link per line, shown as icons in the footer)">
             <textarea rows={4} className="field" value={edit.social_text ?? (edit.social_links || []).join("\n")} onChange={(e) => setEdit({ ...edit, social_text: e.target.value })} placeholder="https://www.instagram.com/yourstudio" />
+          </Field>
+          <Field label="New-booking WhatsApp alerts (one number per line, with country code; private to staff)">
+            <textarea rows={2} className="field" disabled={alertText === null} value={alertText ?? ""} onChange={(e) => setAlertText(e.target.value)} placeholder="+971 50 000 0000" />
           </Field>
           <Field label="Google review link"><TextInput value={edit.google_review_url || ""} onChange={(e) => setEdit({ ...edit, google_review_url: e.target.value })} placeholder="https://g.page/r/…/review" /></Field>
           <Field label="Locale (number and date format)"><TextInput value={edit.locale || ""} onChange={(e) => setEdit({ ...edit, locale: e.target.value })} placeholder="en-AE" /></Field>
@@ -1482,6 +1501,7 @@ export default function AdminPanel({ shop, onLock, demo = false }) {
   const [editing, setEditing] = useState(null);
   // keep the open booking in step with live data
   const editingLive = editing ? shop.bookings.find((b) => b.id === editing.id) || editing : null;
+  const alerts = useNewBookingAlerts(shop.bookings, !demo);
 
   const groups = [
     ["Run the studio", [
@@ -1505,7 +1525,6 @@ export default function AdminPanel({ shop, onLock, demo = false }) {
       ...(demo ? [] : [["plan", "Your plan", CreditCard], ["studios",  "Demo studios", Sparkles]]),
     ]],
   ];
-  const all = groups.flatMap(([, items]) => items);
   const common = { bookings: shop.bookings, stages: shop.stages, packages: shop.packages, addons: shop.addons, panels: shop.panels, settings: shop.settings, onOpen: setEditing };
 
   return (
@@ -1520,24 +1539,41 @@ export default function AdminPanel({ shop, onLock, demo = false }) {
             <span className="text-white font-semibold truncate">{shop.settings?.shop_name || "Detailr"}</span>
             <span className="text-[13px] text-[color:var(--ink-3)] hidden sm:inline">Studio admin</span>
           </div>
-          <button onClick={onLock} className="chip !min-h-[36px]">
-            <LogOut size={14} aria-hidden="true" /> {demo ? "Leave demo" : "Sign out"}
-          </button>
+          <div className="flex items-center gap-2">
+            {!demo && <AlertBell count={alerts.fresh.length} />}
+            <button onClick={onLock} className="chip !min-h-[36px] whitespace-nowrap">
+              <LogOut size={14} aria-hidden="true" /> {demo ? "Leave demo" : "Sign out"}
+            </button>
+          </div>
         </div>
+        <NewBookingBanner fresh={alerts.fresh} onOpen={setEditing} onDismiss={alerts.dismiss} />
         {demo && (
           <p className="px-4 sm:px-6 py-1.5 text-[13px] text-[color:var(--ink-2)] border-t border-[color:var(--line-soft)]">
             Demo with sample jobs. Try anything: changes stay on this screen and reset when you reload.
           </p>
         )}
         {/* Phone: one scrolling row of sections */}
-        <nav className="lg:hidden overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-t border-[color:var(--line-soft)]" aria-label="Admin sections">
-          <div className="flex gap-1 px-3 py-2 min-w-max">
-            {all.map(([key, label, Icon]) => (
-              <button key={key} type="button" className="chip !min-h-[38px]" aria-pressed={tab === key} onClick={() => setTab(key)}>
-                <Icon size={14} aria-hidden="true" /> {label}
-              </button>
-            ))}
-          </div>
+        <nav className="lg:hidden border-t border-[color:var(--line-soft)] py-1" aria-label="Admin sections">
+          {groups.map(([title, items]) => (
+            <div key={title} className="flex items-center">
+              <span className="shrink-0 w-[4.5rem] pl-4 text-[12px] leading-tight text-[color:var(--ink-3)]">{title}</span>
+              <div className="flex-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_85%,transparent)]">
+                <div className="flex gap-1 pr-10 py-1 min-w-max">
+                  {items.map(([key, label, Icon]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className="chip !min-h-[38px]"
+                      aria-pressed={tab === key}
+                      onClick={(e) => { setTab(key); e.currentTarget.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }}
+                    >
+                      <Icon size={14} aria-hidden="true" /> {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
         </nav>
       </header>
 
