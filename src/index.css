@@ -392,3 +392,8 @@ html[data-finish="tint"] .sheet[aria-pressed="true"] { background-color: rgb(var
     padding: 24px;
   }
 }
+
+/* Detailr pricing and legal pages */
+.legal-prose a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.legal-prose a:hover { color: #fff; }
+.legal-prose a.no-underline, header a.no-underline { text-decoration: none; }

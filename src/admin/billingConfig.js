@@ -10,6 +10,25 @@ export const PADDLE = {
   monthlyPriceId: import.meta.env.VITE_PADDLE_MONTHLY_PRICE_ID || "pri_01m9sjsjkhn4y8kh1h0c68jxbd", // monthly ($109)
 };
 
+// The one Detailr plan. Shown in admin (Your plan) and on the public /pricing page.
+// Paddle bills in US dollars; AED is shown alongside at the pegged rate.
+export const PLAN = {
+  name: "Detailr Studio",
+  setup: 409,
+  monthly: 109,
+  includes: [
+    "Booking site in your studio's name, with the 3D car and your real prices",
+    "Customers track their car through every stage",
+    "Studio floor, bays, jobs calendar and customer list",
+    "Check-in records, deposits and payments",
+    "VAT tax invoices as PDF, ready to send on WhatsApp",
+    "Warranties, wash credits and monthly reports",
+    "Set-up done for you: services, prices, stages and branding",
+  ],
+};
+export const usd = (n) => "$" + n.toLocaleString("en-US");
+export const aedApprox = (n) => "about AED " + (Math.round((n * 3.6725) / 10) * 10).toLocaleString("en-US");
+
 export const paddleReady = () => Boolean(PADDLE.clientToken && PADDLE.setupPriceId && PADDLE.monthlyPriceId);
 
 let loading = null;

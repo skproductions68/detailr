@@ -18,6 +18,8 @@ import { applyTheme, applySkin, whatsappLink } from "./theme";
 import { packageFromPrice, packageName, packagePrice } from "./shopLogic";
 import CutTemplate, { DEFAULT_TEMPLATE } from "./CutTemplate";
 import BookingFlow from "./BookingFlow";
+import { legalPage } from "./legal/legalPaths";
+const LegalPages = lazy(() => import("./legal/LegalPages"));
 import TrackingView from "./TrackingView";
 import SocialLinks from "./SocialLinks";
 
@@ -217,6 +219,13 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
         <div className="flex flex-col gap-2">
           <span>{place || settings?.shop_name}</span>
           <SocialLinks links={settings?.social_links} shopName={settings?.shop_name} />
+          <nav aria-label="Detailr" className="flex flex-wrap gap-x-4 text-[13px]">
+            <span>Booking by Detailr:</span>
+            <a href="/pricing" className="hover:text-white">Pricing</a>
+            <a href="/terms" className="hover:text-white">Terms</a>
+            <a href="/privacy" className="hover:text-white">Privacy</a>
+            <a href="/refunds" className="hover:text-white">Refunds</a>
+          </nav>
         </div>
         {chat && (
           <a href={chat} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 min-h-[44px] text-[color:var(--ink-2)] hover:text-white">
@@ -401,6 +410,8 @@ const AdminLogin = ({ onCancel }) => {
 const isAdminPath = () => /^\/admin\/?$/.test(window.location.pathname);
 
 export default function App() {
+  const legal = legalPage();
+  if (legal) return <Suspense fallback={<LoadingScreen label="Opening" />}><LegalPages page={legal} /></Suspense>;
   if (!isAdminPath()) return <PublicApp />;
   return DEMO_ADMIN ? <DemoAdminApp /> : <AdminApp />;
 }

@@ -6,26 +6,10 @@
 import { useState } from "react";
 import { CreditCard, Check } from "lucide-react";
 import { toast } from "../fx";
-import { PADDLE, paddleReady, loadPaddle } from "./billingConfig";
+import { PADDLE, PLAN, usd, aedApprox, paddleReady, loadPaddle } from "./billingConfig";
 
-const PLAN = {
-  name: "Detailr Studio",
-  // Paddle bills in US dollars; AED is shown alongside at the pegged rate.
-  setup: 409,
-  monthly: 109,
-  includes: [
-    "Booking site in your studio's name, with the 3D car and your real prices",
-    "Customers track their car through every stage",
-    "Studio floor, bays, jobs calendar and customer list",
-    "Check-in records, deposits and payments",
-    "VAT tax invoices as PDF, ready to send on WhatsApp",
-    "Warranties, wash credits and monthly reports",
-    "Set-up done for you: services, prices, stages and branding",
-  ],
-};
-
-const money = (n) => "$" + n.toLocaleString("en-US");
-const aed = (n) => "about AED " + (Math.round((n * 3.6725) / 10) * 10).toLocaleString("en-US");
+const money = usd;
+const aed = aedApprox;
 
 export function PlanTab({ settings }) {
   const ready = paddleReady();
