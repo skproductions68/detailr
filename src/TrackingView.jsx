@@ -4,228 +4,233 @@
 // only) with its stage photos, via the track_booking() function. The page
 // re-checks every 20 s while open so new stages and photos appear.
 
-import { useState, useMemo, useEffect, useCallback } from "react";
-import { Camera, Search } from "lucide-react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { Camera, Check, Play, Search } from "lucide-react";
 import { supabase } from "./supabase";
 import { Lightbox } from "./fx";
+import { Bone } from "./interactions";
 import { finishedStageNames, isVideo, bookingPackageIds, bookingServicesLabel } from "./shopLogic";
 
 const POLL_MS = 20000;
+const MIN_SKELETON_MS = 350; // long enough to read as loading, not as a flicker
 
-export default function TrackingView({ packages, stages, addons = [], settings }) {
-  const [plate, setPlate] = useState("");
-  const [last4, setLast4] = useState("");
-  const [query, setQuery] = useState(null); // { plate, last4 } once searched
+const lookUp = async (q) => {
+  const { data, error } = await supabase.rpc("track_booking", { p_plate: q.plate, p_phone_last4: q.last4 });
+  if (error) return { problem: /too many/i.test(error.message || "") ? "limit" : "offline" };
+  return data ? { booking: data } : { problem: "none" };
+};
+
+const PROBLEMS = {
+  none: ["No booking found", "Check the plate and the last 4 digits of the phone you booked with."],
+  limit: ["Too many tries", "Wait 15 minutes and try again, or message the studio."],
+  offline: ["We couldn't check just now", "Check your connection and try again."],
+};
+
+const fmtDay = (iso) => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+
+export default function TrackingView({ packages, stages, addons = [], settings, initial = null }) {
+  const [plate, setPlate] = useState(initial?.plate || "");
+  const [last4, setLast4] = useState(initial?.last4 || "");
+  const [query, setQuery] = useState(null); // the lookup that found the booking on screen
   const [booking, setBooking] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const [busy, setBusy] = useState(!!initial);
   const [lightbox, setLightbox] = useState(null);
+  const latest = useRef(0);
 
-  const searched = query !== null;
   const canSearch = plate.trim() && /^\d{4}$/.test(last4);
 
-  const fetchBooking = useCallback(async (q) => {
-    const { data, error } = await supabase.rpc("track_booking", {
-      p_plate: q.plate,
-      p_phone_last4: q.last4,
-    });
-    return error ? null : data;
+  const run = useCallback(async (q) => {
+    const turn = ++latest.current;
+    const [res] = await Promise.all([lookUp(q), new Promise((r) => setTimeout(r, MIN_SKELETON_MS))]);
+    if (turn !== latest.current) return; // a newer search has started
+    setBusy(false);
+    setBooking(res.booking || null);
+    setProblem(res.problem || null);
+    setQuery(res.booking ? q : null);
   }, []);
 
-  const search = async () => {
-    if (!canSearch) return;
-    const q = { plate: plate.trim(), last4 };
+  const search = (e) => {
+    e?.preventDefault();
+    if (!canSearch || busy) return;
     setBusy(true);
-    const b = await fetchBooking(q);
-    setBusy(false);
-    setQuery(q);
-    setBooking(b);
+    setProblem(null);
+    setBooking(null);
+    run({ plate: plate.trim(), last4 });
   };
+
+  // Straight after booking, the plate and digits are already known
+  useEffect(() => {
+    const turns = latest;
+    if (initial) run(initial);
+    return () => { turns.current++; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the found booking fresh while the page is open
   useEffect(() => {
-    if (!query || !booking) return;
+    if (!query) return;
     const t = setInterval(async () => {
-      const b = await fetchBooking(query);
-      if (b) setBooking(b);
+      const res = await lookUp(query);
+      if (res.booking) setBooking(res.booking);
     }, POLL_MS);
     return () => clearInterval(t);
-  }, [query, booking, fetchBooking]);
+  }, [query]);
 
   const photos = useMemo(() => booking?.photos || [], [booking]);
-
   const photosByStage = useMemo(() => {
     const m = {};
     photos.forEach((p) => { (m[p.stage] = m[p.stage] || []).push(p); });
     return m;
   }, [photos]);
 
-  const stageNames = stages.map((s) => s.name);
-  const stageIndex = booking ? stageNames.indexOf(booking.status) : -1;
+  const stageIndex = booking ? stages.findIndex((s) => s.name === booking.status) : -1;
   const picked = booking ? bookingPackageIds(booking).map((id) => packages.find((p) => p.id === id)).filter(Boolean) : [];
   const pkg = picked.find((p) => p.warranty) || picked[0] || null;
-  const finished = finishedStageNames(stages);
+  const isFinished = booking ? finishedStageNames(stages).has(booking.status) : false;
 
   return (
-    <div className="max-w-xl mx-auto px-5 sm:px-6 py-20">
-      <div className="mb-10">
-        <div className="text-[10px] text-gray-500 uppercase tracking-[0.35em] mb-2 font-mono">Live Status</div>
-        <h1 className="display text-3xl text-white">TRACK YOUR VEHICLE</h1>
-        <p className="text-gray-400 text-sm mt-2">Enter your registration plate and the last 4 digits of the phone number you booked with.</p>
-      </div>
+    <main className="max-w-2xl mx-auto px-5 sm:px-8 pt-6 sm:pt-12 pb-24">
+      <h1 className="display text-white text-[clamp(2rem,6vw,3rem)]">Track your car</h1>
+      <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Use your plate and the last 4 digits of the phone you booked with.</p>
 
-      {/* Search */}
-      <div className="flex flex-col sm:flex-row gap-2 sm:gap-0 mb-10">
-        <input
-          value={plate}
-          onChange={(e) => { setPlate(e.target.value); setQuery(null); }}
-          onKeyDown={(e) => e.key === "Enter" && search()}
-          placeholder="Plate, e.g. BHP-999"
-          aria-label="Registration plate"
-          className="flex-1 min-w-0 glass sm:border-r-0 text-white text-xl px-5 py-4 focus:outline-none focus:border-white/50 uppercase tracking-widest placeholder-gray-700 font-mono transition-colors"
-        />
-        <input
-          value={last4}
-          onChange={(e) => { setLast4(e.target.value.replace(/\D/g, "").slice(0, 4)); setQuery(null); }}
-          onKeyDown={(e) => e.key === "Enter" && search()}
-          inputMode="numeric"
-          placeholder="Last 4"
-          aria-label="Last 4 digits of your phone number"
-          className="sm:w-32 min-w-0 glass sm:border-r-0 text-white text-xl px-5 py-4 focus:outline-none focus:border-white/50 tracking-widest placeholder-gray-700 font-mono transition-colors"
-        />
-        <button
-          onClick={search}
-          disabled={!canSearch || busy}
-          className="bg-white text-black px-6 sm:px-7 py-4 text-sm font-bold tracking-widest uppercase hover:bg-gray-100 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-        >
-          <Search size={14} /> {busy ? "…" : "Find"}
-        </button>
-      </div>
-
-      {/* Not found */}
-      {searched && !booking && plate.trim() && (
-        <div className="glass p-8 text-center">
-          <div className="text-gray-500 text-[10px] font-mono tracking-widest mb-2">NO RECORD FOUND</div>
-          <p className="text-gray-400 text-sm">
-            Plate <span className="font-mono text-white">{plate.toUpperCase()}</span> with those phone digits has no booking.
-            <br />Please verify your number or contact the studio.
-          </p>
+      <form onSubmit={search} className="mt-8 grid grid-cols-[minmax(0,1fr),7rem] sm:grid-cols-[minmax(0,1fr),8rem,auto] gap-3 items-end">
+        <div>
+          <label htmlFor="t-plate" className="field-label">Registration plate</label>
+          <input id="t-plate" className="field font-mono tracking-wider uppercase" autoCapitalize="characters" autoComplete="off" maxLength={20}
+            placeholder="A 12345" value={plate} onChange={(e) => { setPlate(e.target.value); setProblem(null); }} />
         </div>
-      )}
+        <div>
+          <label htmlFor="t-last4" className="field-label">Last 4 digits</label>
+          <input id="t-last4" className="field font-mono tracking-wider" inputMode="numeric" autoComplete="off"
+            placeholder="4567" value={last4} onChange={(e) => { setLast4(e.target.value.replace(/\D/g, "").slice(0, 4)); setProblem(null); }} />
+        </div>
+        <button type="submit" disabled={!canSearch || busy} className="btn btn-primary !min-h-[52px] col-span-2 sm:col-span-1">
+          <Search size={17} aria-hidden="true" /> Find my car
+        </button>
+      </form>
 
-      {/* Found */}
-      {booking && (
-        <div className="glass step-anim">
-          <div className="p-6 border-b border-white/8 flex justify-between items-start gap-4">
-            <div>
-              <h2 className="text-xl text-white font-light">{booking.vehicle_make} {booking.vehicle_model}</h2>
-              <p className="text-gray-500 font-mono text-sm mt-1">{booking.vehicle_reg} · {booking.vehicle_year}</p>
-            </div>
-            {pkg && (
-              <div className="text-right flex-shrink-0">
-                <div className="text-[10px] text-gray-600 uppercase tracking-wider mb-0.5">{picked.length > 1 ? "Services" : "Package"}</div>
-                <div className="text-xs font-mono text-gray-300">{bookingServicesLabel(booking, packages)}</div>
-              </div>
-            )}
+      <div aria-live="polite">
+        {busy && <ResultSkeleton />}
+
+        {!busy && problem && (
+          <div className="sheet mt-8 p-6 handoff-in">
+            <p className="text-[17px] font-medium text-white">{PROBLEMS[problem][0]}</p>
+            <p className="mt-1 text-[15px] text-[color:var(--ink-2)]">{PROBLEMS[problem][1]}</p>
           </div>
+        )}
+      </div>
 
-          {/* Pipeline */}
-          <div className="p-6">
-            <div className="flex items-center justify-between mb-6">
-              <div className="text-[10px] text-gray-500 uppercase tracking-[0.3em] font-mono">Service Pipeline</div>
-              {photos.length > 0 && (
-                <div className="text-[10px] text-gray-500 uppercase tracking-widest font-mono flex items-center gap-1.5">
-                  <Camera size={11} /> {photos.length} photo{photos.length !== 1 ? "s" : ""}
+      {!busy && booking && (
+        <div className="handoff-in">
+          <div className="sheet mt-8 p-5 sm:p-6">
+            <h2 className="text-[22px] font-semibold text-white leading-tight">{[booking.vehicle_year, booking.vehicle_make, booking.vehicle_model].filter(Boolean).join(" ")}</h2>
+            <p className="mt-1 font-mono tracking-wider text-[15px] text-[color:var(--ink-2)]">{booking.vehicle_reg}</p>
+            <dl className="mt-4 pt-4 border-t border-[color:var(--line-soft)] grid gap-2 text-[15px]">
+              {[
+                picked.length && [picked.length > 1 ? "Services" : "Service", bookingServicesLabel(booking, packages)],
+                booking.booking_date && ["Booked for", fmtDay(booking.booking_date)],
+                booking.first_name && ["Name", booking.first_name],
+              ].filter(Boolean).map(([k, v]) => (
+                <div key={k} className="grid grid-cols-[6.5rem,minmax(0,1fr)] gap-3">
+                  <dt className="text-[color:var(--ink-3)]">{k}</dt>
+                  <dd className="text-white">{v}</dd>
                 </div>
-              )}
-            </div>
-            <div>
-              {stages.map((stage, i) => {
-                const done = i < stageIndex;
-                const active = i === stageIndex;
-                const last = i === stages.length - 1;
-                const stagePhotos = photosByStage[stage.name] || [];
-                return (
-                  <div key={stage.id} className="flex gap-4">
-                    <div className="flex flex-col items-center">
-                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 flex-shrink-0 transition-all ${
-                        done   ? "bg-white border-white text-black"
-                             : active ? "border-accent text-white live-dot"
-                             : "border-white/10 text-gray-700"
-                      }`}>
-                        {done ? "✓" : i + 1}
-                      </div>
-                      {!last && (
-                        <div className={`w-px flex-1 my-1 min-h-[28px] ${done ? "bg-white/40" : "bg-white/8"}`} />
-                      )}
-                    </div>
-                    <div className="pb-7 flex-1 min-w-0">
-                      <div className={`text-sm font-medium pt-0.5 ${
-                        done ? "text-gray-500" : active ? "text-white" : "text-gray-700"
-                      }`}>
-                        {stage.name}
-                      </div>
-                      {active && <div className="text-[10px] font-mono text-accent mt-0.5 tracking-widest">IN PROGRESS</div>}
-                      {done   && <div className="text-[10px] font-mono text-green-500/70 mt-0.5 tracking-widest">COMPLETE</div>}
-                      {active && stage.description && (
-                        <p className="text-xs text-gray-400 mt-1.5 leading-relaxed">{stage.description}</p>
-                      )}
-
-                      {/* Stage photos and clips */}
-                      {stagePhotos.length > 0 && (
-                        <div className="mt-3 grid grid-cols-3 gap-1.5 max-w-xs">
-                          {stagePhotos.map((p) => (
-                            <button
-                              key={p.id}
-                              onClick={() => setLightbox(p)}
-                              className="relative aspect-square overflow-hidden border border-white/10 hover:border-white/50 transition-colors group"
-                              aria-label={`View ${stage.name} ${isVideo(p.url) ? "video" : "photo"}`}
-                            >
-                              {isVideo(p.url) ? (
-                                <>
-                                  <video src={p.url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
-                                  <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white text-lg">▶</span>
-                                </>
-                              ) : (
-                                <img
-                                  src={p.url}
-                                  alt={p.caption || stage.name}
-                                  loading="lazy"
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {finished.has(booking.status) && (
-              <div className="mt-2 p-4 bg-green-900/20 border border-green-800/50 text-green-400 text-sm text-center tracking-wide">
-                ✓ Your vehicle is ready for collection
+              ))}
+            </dl>
+            {stageIndex >= 0 && (
+              <div className="mt-5" role="img" aria-label={`Stage ${stageIndex + 1} of ${stages.length}: ${booking.status}`}>
+                <div className="flex gap-1">
+                  {stages.map((s, i) => <span key={s.id} className={`h-1 flex-1 rounded-full ${i <= stageIndex ? "bg-accent" : "bg-white/10"}`} />)}
+                </div>
               </div>
             )}
           </div>
 
-          {/* Warranty card at handover */}
-          {finished.has(booking.status) && pkg?.warranty && (
-            <WarrantyCard booking={booking} pkg={pkg} addons={addons} settings={settings} />
+          {isFinished && (
+            <p className="mt-4 rounded-[var(--radius)] bg-accent/[0.12] border border-accent/50 px-5 py-4 text-[16px] font-medium text-white flex items-center gap-3">
+              <Check size={18} className="shrink-0 text-[color:var(--accent-text)]" aria-hidden="true" /> Your car is ready to collect
+            </p>
           )}
 
-          <div className="px-6 py-3 border-t border-white/5 flex justify-between text-[10px] text-gray-600 font-mono">
-            <span>Booked: {booking.booking_date}</span>
-            {booking.first_name && <span>{booking.first_name}</span>}
+          <div className="mt-10 flex items-baseline justify-between gap-4">
+            <h2 className="text-[20px] font-semibold text-white">Progress</h2>
+            {photos.length > 0 && (
+              <span className="text-[14px] text-[color:var(--ink-3)] inline-flex items-center gap-1.5 tnum"><Camera size={14} aria-hidden="true" /> {photos.length} photo{photos.length !== 1 ? "s" : ""}</span>
+            )}
           </div>
+          <ol className="mt-5">
+            {stages.map((stage, i) => {
+              const done = i < stageIndex || (i === stageIndex && isFinished);
+              const active = i === stageIndex && !isFinished;
+              const stagePhotos = photosByStage[stage.name] || [];
+              return (
+                <li key={stage.id} className="flex gap-4" aria-current={i === stageIndex ? "step" : undefined}>
+                  <div className="flex flex-col items-center">
+                    <span className={`w-8 h-8 rounded-full grid place-items-center text-[14px] font-semibold tnum shrink-0 ${
+                      done ? "bg-accent" : active ? "border-2 border-accent text-white pulse" : "border border-white/15 text-[color:var(--ink-3)]"}`}
+                      style={done ? { color: "var(--on-accent)" } : undefined}>
+                      {done ? <Check size={16} strokeWidth={3} aria-label="Done" /> : i + 1}
+                    </span>
+                    {i < stages.length - 1 && <span className={`w-0.5 flex-1 my-1 min-h-[24px] rounded-full ${i < stageIndex ? "bg-accent/60" : "bg-white/10"}`} />}
+                  </div>
+                  <div className="pb-6 pt-1 flex-1 min-w-0">
+                    <p className={`text-[16px] ${active ? "text-white font-semibold" : done ? "text-[color:var(--ink)]" : "text-[color:var(--ink-3)]"}`}>
+                      {stage.name}{active && <span className="ml-2 text-[14px] font-medium text-[color:var(--accent-text)]">Now</span>}
+                    </p>
+                    {active && stage.description && <p className="mt-1 text-[15px] leading-relaxed text-[color:var(--ink-2)]">{stage.description}</p>}
+                    {stagePhotos.length > 0 && (
+                      <div className="mt-3 grid grid-cols-3 gap-2 max-w-sm">
+                        {stagePhotos.map((p) => (
+                          <button key={p.id} type="button" onClick={() => setLightbox(p)}
+                            className="relative aspect-square overflow-hidden rounded-[10px] border border-[color:var(--line)] bg-white/[0.05]"
+                            aria-label={`View ${stage.name} ${isVideo(p.url) ? "video" : "photo"}`}>
+                            {isVideo(p.url) ? (
+                              <>
+                                <video src={p.url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                                <span className="absolute inset-0 grid place-items-center bg-black/30 text-white"><Play size={20} fill="currentColor" aria-hidden="true" /></span>
+                              </>
+                            ) : (
+                              <img src={p.url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+
+          {isFinished && pkg?.warranty && <WarrantyCard booking={booking} pkg={pkg} addons={addons} settings={settings} />}
         </div>
       )}
 
       <Lightbox photo={lightbox} onClose={() => setLightbox(null)} />
-    </div>
+    </main>
   );
 }
+
+// Same shape as a found booking, so the real one lands in place.
+const ResultSkeleton = () => (
+  <div role="status">
+    <span className="sr-only">Looking for your booking</span>
+    <div className="sheet mt-8 p-5 sm:p-6">
+      <Bone className="w-3/5 h-6" />
+      <Bone className="w-28 h-4 mt-3" />
+      <Bone className="w-full h-4 mt-8" />
+      <Bone className="w-2/3 h-4 mt-3" />
+      <Bone className="w-full h-1 mt-6" />
+    </div>
+    <Bone className="w-28 h-6 mt-10" />
+    {[0, 1, 2, 3].map((i) => (
+      <div key={i} className="flex items-center gap-4 mt-6">
+        <Bone className="w-8 h-8 !rounded-full" />
+        <Bone className="w-40 h-4" />
+      </div>
+    ))}
+  </div>
+);
 
 function WarrantyCard({ booking, pkg, addons = [], settings }) {
   const issued = booking.completed_at ? new Date(booking.completed_at) : new Date();
@@ -235,12 +240,12 @@ function WarrantyCard({ booking, pkg, addons = [], settings }) {
   const certNo = `${(settings?.shop_name || "DTL").replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase()}-${String(booking.id).padStart(5, "0")}`;
 
   return (
-    <div className="mx-6 mb-6 relative overflow-hidden border border-accent/40 bg-gradient-to-br from-surface to-base p-6">
+    <div className="mt-4 rounded-[var(--radius-lg)] relative overflow-hidden border border-accent/40 bg-gradient-to-br from-surface to-base p-6">
       <div className="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-accent/10 blur-2xl pointer-events-none" />
       <div className="flex items-start justify-between gap-4 mb-5">
         <div>
-          <div className="text-[10px] font-mono uppercase tracking-[0.3em] text-accent mb-1">Warranty certificate</div>
-          <div className="text-white text-lg font-medium">{`${pkg.brand || ""} ${pkg.name}`.trim()}</div>
+          <div className="text-[14px] text-[color:var(--accent-text)] mb-1">Warranty certificate</div>
+          <div className="text-white text-[19px] font-semibold">{`${pkg.brand || ""} ${pkg.name}`.trim()}</div>
         </div>
         {settings?.logo_url && (
           <img src={settings.logo_url} alt="" className="h-9 w-auto object-contain flex-shrink-0" />
@@ -256,15 +261,15 @@ function WarrantyCard({ booking, pkg, addons = [], settings }) {
           ["Certificate", certNo],
         ].filter(Boolean).map(([k, v]) => (
           <div key={k}>
-            <dt className="text-[10px] font-mono uppercase tracking-widest text-gray-500">{k}</dt>
-            <dd className="text-white font-mono text-xs mt-0.5">{v}</dd>
+            <dt className="text-[13px] text-[color:var(--ink-3)]">{k}</dt>
+            <dd className="text-white text-[15px] mt-0.5 break-words">{v}</dd>
           </div>
         ))}
       </dl>
       {extras.length > 0 && (
-        <p className="text-[11px] text-gray-400 mt-4">Also applied: {extras.join(", ")}</p>
+        <p className="text-[14px] text-[color:var(--ink-2)] mt-4">Also applied: {extras.join(", ")}</p>
       )}
-      <p className="text-[10px] text-gray-500 mt-4 leading-relaxed">
+      <p className="text-[13px] text-[color:var(--ink-3)] mt-4 leading-relaxed">
         Issued by {settings?.shop_name || "the studio"}{settings?.address_label ? `, ${settings.address_label}` : ""}.
         Keep this page or a screenshot as proof of installation.
       </p>

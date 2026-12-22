@@ -148,8 +148,12 @@ export function applyTheme(settings, { suffix = "Book & Track" } = {}) {
 // except place and offers, which belong to the base studio only.
 export function applySkin(settings, skin) {
   if (!skin) return settings;
+  const same = !skin.shop_name || skin.shop_name === settings.shop_name;
   return {
     ...settings,
+    // never show the base studio's phone or email under another studio's name
+    contact_phone: same ? settings.contact_phone : "",
+    contact_email: same ? settings.contact_email : "",
     shop_name: skin.shop_name || settings.shop_name,
     tagline: skin.tagline || "",
     logo_url: skin.logo_url || "",

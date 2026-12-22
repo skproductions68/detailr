@@ -12,6 +12,8 @@ import { supabase } from "./supabase";
 import { packagePrice, packageName, sameLine, meshBridge, meshFor, panelLabel, sizeClasses, BODY_TYPES, normalizeBodyType } from "./shopLogic";
 import { finishFor, carFinish, FINISH_LABEL, FILM_COLOURS, PAINTS, defaultFilmColour } from "./finish";
 import FinishFX from "./FinishFX";
+import { Bone, ProgressButton, SearchExpand, SwitchMark } from "./interactions";
+import { useVelocityTilt } from "./useVelocityTilt";
 
 const Car3D = lazy(() => import("./Car3D"));
 gsap.registerPlugin(useGSAP);
@@ -112,6 +114,45 @@ const ColourPicker = ({ label, options, value, onChange, small, className = "" }
   </div>
 );
 
+const ServiceCard = ({ p, sel, price, fmt, onPick }) => {
+  const f = finishFor(p);
+  return (
+    <button
+      type="button"
+      aria-pressed={sel}
+      onClick={onPick}
+      className="sheet p-5 text-left flex flex-col gap-3 min-h-[168px]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
+          <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
+        </div>
+        <span className={`mt-0.5 w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${sel ? "bg-accent border-transparent" : "border-white/30"}`} aria-hidden="true">
+          {sel && <Check size={15} style={{ color: "var(--on-accent)" }} strokeWidth={3} />}
+        </span>
+      </div>
+      <div className="text-[22px] font-semibold text-white tnum">{price === null ? "On request" : fmt(price)}</div>
+      {p.description && <p className="text-[14px] leading-relaxed text-[color:var(--ink-2)]">{p.description}</p>}
+      {(p.features || []).length > 0 && (
+        <ul className="grid gap-1.5">
+          {p.features.slice(0, 4).map((ft, i) => (
+            <li key={i} className="flex gap-2 text-[14px] text-[color:var(--ink-2)]">
+              <Check size={15} className={`mt-[3px] shrink-0 ${sel ? "text-[color:var(--accent-text)]" : "text-[color:var(--ink-3)]"}`} aria-hidden="true" />{ft}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-auto pt-1">
+        <SpecLine items={[f && FINISH_LABEL[f], p.material, p.microns && `${p.microns} µm`, p.duration, p.warranty && `${p.warranty} warranty`]} />
+      </div>
+    </button>
+  );
+};
+
+// Words a customer might type for a service, matched against everything on its card.
+const serviceText = (p) => [p.category, p.brand, p.name, p.description, p.material, ...(p.features || [])].filter(Boolean).join(" ").toLowerCase();
+
 // ═══════════════════════════════════════════════════════════
 
 export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
@@ -134,7 +175,8 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
 
   const [step, setStep] = useState(1);
   const [dir, setDir] = useState(1);
-  const [submitting, setSubmitting] = useState(false);
+  const [sending, setSending] = useState("idle"); // idle | busy | done
+  const locked = useRef(false); // stops a double tap booking twice
   const [errors, setErrors] = useState({});
   const [unlisted, setUnlisted] = useState(false);
   const [form, setForm] = useState(() => ({
@@ -196,6 +238,14 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
     setErrors({});
   };
 
+  // Search across every category
+  const [search, setSearch] = useState("");
+  const searching = search.trim().length > 0;
+  const found = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return words.length ? packages.filter((p) => { const t = serviceText(p); return words.every((w) => t.includes(w)); }) : [];
+  }, [search, packages]);
+
   // Swipe between categories: one scroll-snap page per category
   const pagesRef = useRef(null);
   const pageRefs = useRef([]);
@@ -213,18 +263,18 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
     if (categories[i] && categories[i] !== activeCategory) setCategory(categories[i]);
   };
   useEffect(() => {
-    if (step !== 2) return;
+    if (step !== 2 || searching) return;
     // open on the chosen package's page without animating
     scrollToCategory(activeIndex, false);
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, searching]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (step !== 2) return;
+    if (step !== 2 || searching) return;
     const page = pageRefs.current[activeIndex];
     if (!page) return;
     const ro = new ResizeObserver(() => setPagesH(page.offsetHeight));
     ro.observe(page);
     return () => ro.disconnect();
-  }, [step, activeIndex]);
+  }, [step, activeIndex, searching]);
   const tabsRef = useRef(null);
   const [ink, setInk] = useState({ x: 0, w: 0 });
   useEffect(() => {
@@ -234,7 +284,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
     setInk({ x: tab.offsetLeft, w: tab.offsetWidth });
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     tabs.scrollTo({ left: tab.offsetLeft - tabs.clientWidth / 2 + tab.offsetWidth / 2, behavior: reduce ? "auto" : "smooth" });
-  }, [activeIndex, step, categories.length]);
+  }, [activeIndex, step, categories.length, searching, cart.length]);
 
   const pricing = useMemo(() => {
     const add = form.addons.reduce((acc, id) => acc + (Number(addons.find((a) => a.id === id)?.price) || 0), 0);
@@ -244,6 +294,9 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
       + form.addons.filter((id) => !(Number(addons.find((a) => a.id === id)?.price) > 0)).length;
     return { lines, services, addons: add, quoted, onRequest: quoted > 0, total: services + add };
   }, [cart, form.vehicle.size, form.addons, addons, sizeMultipliers]);
+  const card = (p) => (
+    <ServiceCard key={p.id} p={p} sel={form.packageIds.includes(p.id)} price={packagePrice(p, form.vehicle.size, sizeMultipliers)} fmt={fmt} onPick={() => pickPackage(p)} />
+  );
   const pickedIn = (cat) => cart.filter((p) => (p.category || "Packages") === cat).length;
 
   const usesPanels = cart.some((p) => p.panel_select) && panels.length > 0;
@@ -258,6 +311,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const toggleAddon = (id) => setForm((f) => ({ ...f, addons: f.addons.includes(id) ? f.addons.filter((x) => x !== id) : [...f.addons, id] }));
 
   const isFull = !!form.date && fullDates.includes(form.date);
+  const dayStrip = useVelocityTilt();
   const today = todayISO();
   const days = useMemo(() => Array.from({ length: 21 }, (_, i) => addDays(today, i + 1)), [today]);
 
@@ -283,10 +337,14 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
   const next = async () => {
     if (!validate(step)) return;
     if (step < 4) { go(step + 1); return; }
-    if (submitting) return;
-    setSubmitting(true);
-    await onSubmit({ ...form, filmNote: finish === "colour" ? `${filmColour.name} film` : "" });
-    setSubmitting(false);
+    if (locked.current) return;
+    locked.current = true;
+    setSending("busy");
+    const ok = await onSubmit(
+      { ...form, filmNote: finish === "colour" ? `${filmColour.name} film` : "" },
+      { onSaved: () => setSending("done") },
+    );
+    if (!ok) { locked.current = false; setSending("idle"); }
   };
 
   const totalText = !cart.length
@@ -378,9 +436,24 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
             <h2 id="s2" className="display text-white text-[clamp(2rem,6vw,3rem)]">Choose your services</h2>
             <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Pick as many as you like, from any tab. Prices are for your {form.vehicle.size} and add up into one total.</p>
 
-            {categories.length > 1 && (
-              <div className="mt-6 -mx-5 sm:mx-0 relative">
-                <div ref={tabsRef} className="relative px-5 sm:px-0 flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-[color:var(--line-soft)]" role="tablist" aria-label="Service type">
+            {packages.length > 6 && (
+              <div className="mt-6">
+                <SearchExpand value={search} onChange={setSearch} label="Search services" placeholder="Try matte, tint or interior" />
+              </div>
+            )}
+
+            {searching && (
+              <div className="mt-5">
+                <p className="text-[14px] text-[color:var(--ink-3)]" role="status">
+                  {found.length ? `${found.length} service${found.length > 1 ? "s" : ""} found` : `Nothing matches "${search.trim()}". Try a shorter word.`}
+                </p>
+                <div className="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{found.map(card)}</div>
+              </div>
+            )}
+
+            {!searching && categories.length > 1 && (
+              <div className="mt-4 -mx-5 sm:mx-0 relative">
+                <div ref={tabsRef} className="relative isolate px-5 sm:px-0 flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Service type">
                   {categories.map((c, i) => (
                     <button
                       key={c}
@@ -391,7 +464,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                       aria-selected={c === activeCategory}
                       aria-controls={`page-${i}`}
                       onClick={() => { setCategory(c); scrollToCategory(i); }}
-                      className={`shrink-0 min-h-[48px] px-3.5 text-[15px] transition-colors ${c === activeCategory ? "text-white font-semibold" : "text-[color:var(--ink-3)] hover:text-white"}`}
+                      className={`shrink-0 min-h-[46px] px-4 rounded-full text-[15px] font-medium transition-colors ${c === activeCategory ? "text-white" : "text-[color:var(--ink-3)] hover:text-white"}`}
                     >
                       {c}
                       {pickedIn(c) > 0 && (
@@ -401,7 +474,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                       )}
                     </button>
                   ))}
-                  <span aria-hidden="true" className="absolute bottom-[-1px] h-[2px] bg-accent rounded-full transition-[transform,width] duration-300 ease-[var(--ease-out)]" style={{ width: ink.w, transform: `translateX(${ink.x}px)`, left: 0 }} />
+                  {ink.w > 0 && <span aria-hidden="true" className="absolute -z-10 inset-y-0 rounded-full bg-accent/[0.16] border border-accent/60 transition-[transform,width] duration-300 ease-[var(--ease-out)] motion-reduce:transition-none" style={{ width: ink.w, transform: `translateX(${ink.x}px)`, left: 0 }} />}
                 </div>
                 {activeIndex < categories.length - 1 && (
                   <p className="sm:hidden px-5 mt-2 text-[13px] text-[color:var(--ink-3)]">Swipe for {categories[activeIndex + 1]} →</p>
@@ -411,7 +484,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
 
             {packages.length === 0 ? (
               <div className="sheet mt-6 p-8 text-[15px] text-[color:var(--ink-2)]">No services are set up yet. The studio can add them in admin.</div>
-            ) : (
+            ) : searching ? null : (
               <div ref={pagesRef} onScroll={onPagesScroll} className="pages mt-5 -mx-5 sm:mx-0" style={pagesH ? { height: pagesH } : undefined}>
                 {categories.map((cat, ci) => (
                   <div
@@ -425,44 +498,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                     className="page px-5 sm:px-0"
                   >
                     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-1">
-                      {packages.filter((p) => (p.category || "Packages") === cat).map((p) => {
-                        const sel = form.packageIds.includes(p.id);
-                        const price = packagePrice(p, form.vehicle.size, sizeMultipliers);
-                        const f = finishFor(p);
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            aria-pressed={sel}
-                            onClick={() => pickPackage(p)}
-                            className="sheet p-5 text-left flex flex-col gap-3 min-h-[168px]"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                {p.brand && <div className="text-[13px] text-[color:var(--ink-3)]">{p.brand}</div>}
-                                <div className="text-[18px] font-semibold text-white leading-snug">{p.name}</div>
-                              </div>
-                              <span className={`mt-0.5 w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${sel ? "bg-accent border-transparent" : "border-white/30"}`} aria-hidden="true">
-                                {sel && <Check size={15} style={{ color: "var(--on-accent)" }} strokeWidth={3} />}
-                              </span>
-                            </div>
-                            <div className="text-[22px] font-semibold text-white tnum">{price === null ? "On request" : fmt(price)}</div>
-                            {p.description && <p className="text-[14px] leading-relaxed text-[color:var(--ink-2)]">{p.description}</p>}
-                            {(p.features || []).length > 0 && (
-                              <ul className="grid gap-1.5">
-                                {p.features.slice(0, 4).map((ft, i) => (
-                                  <li key={i} className="flex gap-2 text-[14px] text-[color:var(--ink-2)]">
-                                    <Check size={15} className={`mt-[3px] shrink-0 ${sel ? "text-[color:var(--accent-text)]" : "text-[color:var(--ink-3)]"}`} aria-hidden="true" />{ft}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                            <div className="mt-auto pt-1">
-                              <SpecLine items={[f && FINISH_LABEL[f], p.material, p.microns && `${p.microns} µm`, p.duration, p.warranty && `${p.warranty} warranty`]} />
-                            </div>
-                          </button>
-                        );
-                      })}
+                      {packages.filter((p) => (p.category || "Packages") === cat).map(card)}
                     </div>
                   </div>
                 ))}
@@ -509,7 +545,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                 <h2 id="s3" className="display text-white text-[clamp(2rem,6vw,3rem)]">Where do you want film?</h2>
                 <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Drag to turn the car and tap a panel, or use the list.</p>
                 <div className="mt-6">
-                  <Suspense fallback={<div className="h-[300px] sm:h-[420px] rounded-[var(--radius-lg)] border border-white/[0.07] flex items-center justify-center text-[14px] text-[color:var(--ink-3)]">Loading 3D car…</div>}>
+                  <Suspense fallback={<div role="status" aria-label="Loading 3D car"><Bone className="h-[300px] sm:h-[420px] !rounded-[var(--radius-lg)]" /></div>}>
                     <Car3D
                       bodyType={form.vehicle.body_type}
                       selectedPanels={bridge.selectedMeshes}
@@ -552,9 +588,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                   return (
                     <button key={a.id} type="button" aria-pressed={on} onClick={() => toggleAddon(a.id)} className="sheet px-4 py-3.5 min-h-[56px] flex items-center justify-between gap-4 text-left">
                       <span className="flex items-center gap-3">
-                        <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${on ? "bg-accent border-transparent" : "border-white/30"}`} aria-hidden="true">
-                          {on && <Check size={14} style={{ color: "var(--on-accent)" }} strokeWidth={3} />}
-                        </span>
+                        <SwitchMark on={on} />
                         <span className="text-[15px] text-white">{a.name}</span>
                       </span>
                       <span className="text-[15px] text-[color:var(--ink-2)] tnum shrink-0">{a.price > 0 ? `+ ${fmt(a.price)}` : "Quote"}</span>
@@ -574,7 +608,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
               <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">The studio confirms the drop-off time with you on WhatsApp.</p>
 
               <div className="mt-6">
-                <div className="-mx-5 px-5 flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Day">
+                <div ref={dayStrip} className="-mx-5 px-5 flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Day">
                   {days.map((d) => {
                     const dt = new Date(d + "T00:00:00");
                     const full = fullDates.includes(d);
@@ -654,24 +688,27 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
       <div className="fixed bottom-0 inset-x-0 z-30 print:hidden border-t border-[color:var(--line-soft)] bg-[color:var(--bg)]/90 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-5xl mx-auto px-5 sm:px-8 py-3 flex items-center gap-3">
           {step > 1 ? (
-            <button type="button" onClick={() => go(step - 1)} className="btn btn-ghost !px-0 w-12 shrink-0" aria-label="Back">
+            <button type="button" onClick={() => go(step - 1)} className="btn btn-ghost !px-0 w-12 shrink-0" aria-label="Back" disabled={sending !== "idle"}>
               <ArrowLeft size={18} aria-hidden="true" />
             </button>
           ) : null}
           <div className="flex-1 min-w-0">
             {totalText ? (
               <>
-                <div className="text-[12px] text-[color:var(--ink-3)]">{pricing.onRequest ? "Price" : "Total"}</div>
-                <div className="text-[17px] font-semibold text-white tnum truncate">{totalText}</div>
+                <div className="text-[12px] text-[color:var(--ink-3)]">{pricing.onRequest && pricing.total > 0 ? "Total, plus quote" : pricing.onRequest ? "Price" : "Total"}</div>
+                <div className="text-[17px] font-semibold text-white tnum truncate">{pricing.total > 0 ? fmt(pricing.total) : totalText}</div>
               </>
             ) : (
               <div className="text-[14px] text-[color:var(--ink-3)] truncate">{step === 1 ? "Step 1 of 4" : STEPS[step - 1]}</div>
             )}
           </div>
-          <button type="button" onClick={next} disabled={submitting} className="btn btn-primary shrink-0 !px-6">
-            {step === 4 ? (submitting ? "Booking…" : "Confirm booking") : step === 3 ? "Review" : "Continue"}
-            {step < 4 && <ArrowRight size={17} aria-hidden="true" />}
-          </button>
+          {step === 4 ? (
+            <ProgressButton state={sending} onClick={next} busyLabel="Booking…" doneLabel="Booked" className="shrink-0 !px-6">Confirm booking</ProgressButton>
+          ) : (
+            <button type="button" onClick={next} className="btn btn-primary shrink-0 !px-6">
+              {step === 3 ? "Review" : "Continue"} <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     </div>

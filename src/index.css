@@ -33,6 +33,7 @@
   --radius: 10px;
   --radius-lg: 16px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 html { -webkit-text-size-adjust: 100%; }
@@ -361,6 +362,104 @@ html[data-finish="tint"] .sheet[aria-pressed="true"] { background-color: rgb(var
 
 @media (prefers-reduced-motion: reduce) {
   .fx-ambient-gloss, .fx-ambient-colour .fx-frame { animation: none; }
+}
+
+/* ── Interactions (src/interactions.jsx) ──────────────────── */
+/* Toggle squash */
+.switch {
+  flex: none; width: 46px; height: 28px; padding: 3px; border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  transition: background-color 0.2s ease;
+}
+.switch[data-on] { background: var(--accent); }
+.switch-travel { display: block; width: 22px; height: 22px; transition: transform 0.24s var(--ease-out); }
+.switch[data-on] .switch-travel { transform: translateX(18px); }
+.switch-knob { display: block; width: 100%; height: 100%; border-radius: 999px; background: #fff; transition: background-color 0.2s ease; }
+.switch[data-on] .switch-knob { background: var(--on-accent); }
+
+/* Hold to confirm: slow, steady fill while held; quick release */
+.hold {
+  position: relative; overflow: hidden; min-height: 44px; padding: 0 1.1rem; border-radius: 999px;
+  border: 1px solid rgb(248 113 113 / 0.5); color: #fca5a5; font-size: 14px; font-weight: 600;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transition: transform 0.16s var(--ease-out), color 0.16s ease;
+}
+.hold[data-held] { transform: scale(0.97); color: #fff; }
+.hold-fill { position: absolute; inset: 0; background: #b91c1c; clip-path: inset(0 100% 0 0); transition: clip-path 0.2s var(--ease-out); }
+.hold[data-held] .hold-fill { clip-path: inset(0); transition: clip-path var(--hold-ms, 1100ms) linear; }
+.hold:disabled { opacity: 0.45; }
+
+/* Button to progress: faces share one grid cell, so the size never changes */
+.progress-btn { position: relative; overflow: hidden; display: inline-grid; }
+.progress-btn[aria-disabled="true"] { opacity: 1; cursor: default; }
+.progress-btn[aria-disabled="true"]:active { transform: none; }
+.progress-face {
+  grid-area: 1 / 1; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+.progress-face[data-show] { opacity: 1; transform: none; }
+.progress-fill {
+  position: absolute; inset: 0; background: rgb(255 255 255 / 0.38);
+  transform: scaleX(0); transform-origin: left;
+}
+/* The wait has no known length: creep towards 88%, finish only on success */
+.progress-btn[data-state="busy"] .progress-fill { transform: scaleX(0.88); transition: transform 6s cubic-bezier(0.05, 0.7, 0.1, 1); }
+.progress-btn[data-state="done"] .progress-fill { transform: scaleX(1); transition: transform 0.22s var(--ease-out); }
+
+/* Origin-aware menu: grows from the button above its right edge */
+.origin-menu {
+  position: absolute; z-index: 40; right: 0; top: calc(100% + 8px); width: 264px; padding: 6px;
+  border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg) 88%, #fff);
+  box-shadow: 0 18px 50px -12px rgb(0 0 0 / 0.85);
+  transform-origin: calc(100% - 22px) -8px;
+  opacity: 0; transform: scale(0.94); visibility: hidden;
+  transition: opacity 0.14s var(--ease-out), transform 0.14s var(--ease-out), visibility 0s 0.14s;
+}
+.origin-menu[data-open] {
+  opacity: 1; transform: none; visibility: visible;
+  transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out), visibility 0s;
+}
+
+/* Search expand: the field is always there, clipped down to its icon */
+.search-expand {
+  position: relative; width: min(100%, 340px); height: 46px; border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  clip-path: inset(0 calc(100% - 46px) 0 0 round 999px);
+  transition: clip-path 0.26s var(--ease-out);
+}
+.search-expand[data-open] { clip-path: inset(0 0 0 0 round 999px); }
+.search-expand input {
+  width: 100%; height: 100%; padding: 0 46px; background: transparent; border: 0; outline: none;
+  color: var(--ink); font-size: 16px; opacity: 0; transition: opacity 0.18s ease;
+}
+.search-expand[data-open] input { opacity: 1; }
+.search-expand input::placeholder { color: var(--ink-3); }
+.search-expand:focus-within { box-shadow: inset 0 0 0 1.5px rgb(var(--accent-rgb) / 0.9); border-radius: 999px; }
+.search-expand-icon, .search-expand-clear { position: absolute; top: 0; width: 46px; height: 46px; display: grid; place-items: center; color: var(--ink-2); }
+.search-expand-icon { left: 0; z-index: 1; }
+.search-expand-clear { right: 0; }
+.search-expand button:focus-visible { outline-offset: -6px; border-radius: 999px; }
+
+/* Skeleton handoff */
+.bone { position: relative; overflow: hidden; border-radius: 8px; background: rgb(255 255 255 / 0.07); }
+.bone::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent);
+  animation: boneSweep 1.5s linear infinite;
+}
+@keyframes boneSweep { to { transform: translateX(100%); } }
+@keyframes handoffIn { from { opacity: 0; } }
+@keyframes handoffOut { to { opacity: 0; } }
+.handoff-in { animation: handoffIn 0.3s var(--ease-out) both; }
+.handoff-out { position: absolute; inset: 0 0 auto 0; pointer-events: none; animation: handoffOut 0.3s var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-travel, .origin-menu, .origin-menu[data-open], .search-expand { transition-duration: 0s; }
+  .hold[data-held] { transform: none; }
+  .progress-face { transform: none; }
+  .bone::after { animation: none; }
 }
 
 /* ── Service pages: swipe between categories ──────────────── */

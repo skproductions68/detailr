@@ -24,6 +24,7 @@ import { toast, Lightbox } from "./fx";
 import { NEUTRAL_THEME } from "./theme";
 import { finishedStageNames, bookingPackageIds, bookingServicesLabel, packageFromPrice, panelLabel, meshBridge, isVideo, sizeClasses, BODY_TYPES, MESH_IDS, MESH_LABELS, normalizeBodyType } from "./shopLogic";
 import StudiosTab from "./StudiosTab";
+import { HoldButton } from "./interactions";
 const Car3D = lazy(() => import("./Car3D"));
 
 // ── Small UI primitives ────────────────────────────────────
@@ -1051,6 +1052,11 @@ const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
 // Per-stage photo uploads — staff documents the car as it moves through
 // the pipeline; customers see these live on the tracking page.
+// The storage bucket accepts the same list (see the hardening migration).
+const MEDIA_EXT = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif",
+  "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm",
+};
 const PhotosSection = ({ booking, stages }) => {
   const [photos, setPhotos] = useState([]);
   const [stage, setStage] = useState(booking.status);
@@ -1070,10 +1076,11 @@ const PhotosSection = ({ booking, stages }) => {
   const upload = async (file) => {
     if (!file) return;
     const video = file.type.startsWith("video/");
-    if (!video && !file.type.startsWith("image/")) { toast("Please choose a photo or video", "err"); return; }
+    if (!MEDIA_EXT[file.type]) { toast("Please choose a photo (JPG, PNG, WebP, HEIC) or a video (MP4, MOV, WebM)", "err"); return; }
     if (file.size > (video ? 50 : 8) * 1024 * 1024) { toast(video ? "Video too large (max 50 MB)" : "Image too large (max 8 MB)", "err"); return; }
     setUploading(true);
-    const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+    // Named from the file's type, never from the name it arrived with
+    const ext = MEDIA_EXT[file.type];
     const path = `${booking.id}/${Date.now()}.${ext}`;
     const { error: upErr } = await supabase.storage.from("stage-photos").upload(path, file, { contentType: file.type });
     if (upErr) { setUploading(false); toast("Upload failed: " + upErr.message, "err"); return; }
@@ -1204,7 +1211,6 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
   };
 
   const remove = async () => {
-    if (!confirm("Delete this booking permanently?")) return;
     const { error } = await supabase.from("bookings").delete().eq("id", booking.id);
     if (error) toast(error.message, "err"); else onClose();
   };
@@ -1320,7 +1326,7 @@ const BookingEditor = ({ booking, stages, packages, panels = [], vehicles = [], 
         <PhotosSection booking={booking} stages={stages} />
 
         <div className="flex justify-between mt-6 pt-5 border-t border-white/10">
-          <Btn danger icon={Trash2} onClick={remove}>Delete</Btn>
+          <HoldButton onConfirm={remove} question="Delete this booking permanently?"><Trash2 size={14} aria-hidden="true" /> Hold to delete</HoldButton>
           <div className="flex gap-2">
             <Btn icon={X} onClick={onClose}>Cancel</Btn>
             <Btn primary icon={Save} onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Btn>

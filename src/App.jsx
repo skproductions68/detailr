@@ -6,7 +6,7 @@
 // settings; see useStudioSkin and supabase/migrations/*_studio_skins.sql.
 
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { ArrowRight, MessageCircle, MapPin, Printer } from "lucide-react";
+import { ArrowRight, MessageCircle, MapPin, Printer, Phone, Mail } from "lucide-react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { supabase, DEMO_ADMIN } from "./supabase";
@@ -22,6 +22,7 @@ import { legalPage } from "./legal/legalPaths";
 const LegalPages = lazy(() => import("./legal/LegalPages"));
 import TrackingView from "./TrackingView";
 import SocialLinks from "./SocialLinks";
+import { OriginMenu, SkeletonHandoff, Bone } from "./interactions";
 
 const AdminPanel = lazy(() => import("./AdminPanel"));
 gsap.registerPlugin(useGSAP);
@@ -40,8 +41,21 @@ const Brand = ({ settings, onClick }) => (
   </button>
 );
 
+// Ways to reach the studio, for the menu in the top bar.
+const contactItems = (settings) => {
+  const wa = whatsappLink(settings?.whatsapp, `Hi ${settings?.shop_name || ""}, I'd like to ask about protecting my car.`);
+  const phone = String(settings?.contact_phone || "").replace(/[^\d+]/g, "");
+  const place = settings?.address_label || settings?.city;
+  return [
+    wa && { label: "Chat on WhatsApp", icon: MessageCircle, href: wa, external: true },
+    phone && { label: "Call the studio", detail: settings.contact_phone, icon: Phone, href: `tel:${phone}` },
+    settings?.contact_email && { label: "Send an email", detail: settings.contact_email, icon: Mail, href: `mailto:${settings.contact_email}` },
+    place && { label: "Get directions", detail: place, icon: MapPin, external: true, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${settings.shop_name || ""} ${place}`.trim())}` },
+  ].filter(Boolean);
+};
+
 const TopBar = ({ settings, view, onNavigate }) => (
-  <header className="relative z-20 print:hidden">
+  <header className="relative !z-20 print:hidden">
     {settings?.demo_notice && (
       <div className="border-b border-[color:var(--line-soft)] bg-black/30 text-center text-[13px] text-[color:var(--ink-3)] px-4 py-2">
         {settings.demo_notice}
@@ -62,6 +76,7 @@ const TopBar = ({ settings, view, onNavigate }) => (
             Book
           </button>
         )}
+        <OriginMenu label="Contact the studio" icon={MessageCircle} items={contactItems(settings)} />
       </nav>
     </div>
   </header>
@@ -82,7 +97,6 @@ function joinList(items) {
 const CATEGORY_WORDS = { PPF: "paint protection film", Ceramic: "ceramic coating", Tint: "window tint", Tints: "window tint", Detailing: "detailing", Wrap: "wraps" };
 
 const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) => {
-  const root = useRef(null);
   const promo = promoActive(settings?.promo) ? settings.promo : null;
   const place = settings?.address_label || settings?.city;
   const chat = whatsappLink(settings?.whatsapp, `Hi ${settings?.shop_name || ""}, I'd like to ask about protecting my car.`);
@@ -107,30 +121,28 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
   }, [packages]);
   const journey = (stages || []).slice(0, 6);
 
-  useGSAP(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    gsap.from(".w-line", { yPercent: 110, duration: 0.9, ease: "expo.out", stagger: 0.08 });
-    gsap.from(".w-fade", { opacity: 0, y: 14, duration: 0.7, ease: "power3.out", stagger: 0.06, delay: 0.35 });
-  }, { scope: root });
+  // Size the name so its longest word always fits the column, whatever the studio is called.
+  const name = settings?.shop_name || "Your Studio";
+  const longest = Math.max(6, ...name.split(/\s+/).map((w) => w.length));
 
   return (
-    <main ref={root} className="relative z-10">
+    <main className="relative z-10">
       <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 sm:pt-12 pb-16 grid lg:grid-cols-[minmax(0,1.05fr),minmax(0,0.95fr)] gap-x-16 gap-y-10 items-center">
-        <div className="lg:col-start-1 lg:row-start-1">
-          <h1 className="display text-white text-[clamp(2.7rem,9vw,5.6rem)]">
-            <span className="block overflow-hidden pb-[0.06em]"><span className="w-line block">{settings?.shop_name || "Your Studio"}</span></span>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1 [container-type:inline-size]">
+          <h1 className="display text-white" style={{ fontSize: `clamp(1.5rem, ${(100 / (longest * 0.64)).toFixed(2)}cqw, 5.6rem)` }}>
+            {name}
           </h1>
           {settings?.tagline && (
-            <p className="w-fade mt-4 text-[clamp(1.15rem,2.6vw,1.45rem)] text-[color:var(--ink)] font-medium">{settings.tagline}</p>
+            <p className="mt-4 text-[clamp(1.15rem,2.6vw,1.45rem)] text-[color:var(--ink)] font-medium">{settings.tagline}</p>
           )}
-          <p className="w-fade mt-3 text-[17px] leading-relaxed text-[color:var(--ink-2)] max-w-[34rem]">
+          <p className="mt-3 text-[17px] leading-relaxed text-[color:var(--ink-2)] max-w-[34rem]">
             {services.length
               ? `${joinList(services).replace(/^./, (c) => c.toUpperCase())}${place ? ` in ${settings.city || place}` : ""}. `
               : ""}
             Pick the panels you want covered, choose your day, then follow your car through every stage with photos from the bay.
           </p>
 
-          <div className="w-fade mt-8 flex flex-col sm:flex-row gap-3">
+          <div className="mt-8 flex flex-col sm:flex-row gap-3">
             <button onClick={() => onBook(picked)} className="btn btn-primary !min-h-[54px] !px-7 text-[16px]">
               {picked.length ? `Book with ${picked.length} panel${picked.length > 1 ? "s" : ""}` : "Book a session"}
               <ArrowRight size={18} aria-hidden="true" />
@@ -140,7 +152,7 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
             </button>
           </div>
           {fromPrice && (
-            <p className="w-fade mt-4 text-[14px] text-[color:var(--ink-3)] tnum">
+            <p className="mt-4 text-[14px] text-[color:var(--ink-3)] tnum">
               Packages from {formatMoney(fromPrice, settings?.currency)}
             </p>
           )}
@@ -173,7 +185,7 @@ const WelcomeScreen = ({ settings, packages, panels, stages, onBook, onTrack }) 
         </div>
 
           {promo && (
-            <div className="w-fade sheet p-5 max-w-md lg:col-start-1 lg:row-start-2 lg:self-start">
+            <div className="sheet p-5 max-w-md lg:col-start-1 lg:row-start-2 lg:self-start">
               <div className="text-[15px] font-semibold text-white mb-3">{promo.title}</div>
               <dl className="grid gap-2">
                 {(promo.items || []).map((it) => (
@@ -342,6 +354,31 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
 // ═══════════════════════════════════════════════════════════
 // STATES
 // ═══════════════════════════════════════════════════════════
+
+// Same shape as the top bar and hero, so nothing jumps when the page arrives.
+const HomeSkeleton = ({ notice }) => (
+  <div>
+    {notice && <div className="h-[37px] border-b border-[color:var(--line-soft)]" />}
+    <div className="max-w-6xl mx-auto px-5 sm:px-8 h-[68px] flex items-center justify-between">
+      <Bone className="w-24 h-8" />
+      <Bone className="w-32 h-9 !rounded-full" />
+    </div>
+    <div className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 sm:pt-12 pb-16 grid lg:grid-cols-[minmax(0,1.05fr),minmax(0,0.95fr)] gap-x-16 gap-y-10 items-center">
+      <div>
+        <Bone className="w-[88%] h-12 sm:h-16" />
+        <Bone className="w-1/2 h-6 mt-5" />
+        <Bone className="w-full h-4 mt-5" />
+        <Bone className="w-[92%] h-4 mt-3" />
+        <Bone className="w-2/3 h-4 mt-3" />
+        <div className="mt-8 flex flex-col sm:flex-row gap-3">
+          <Bone className="h-[54px] sm:w-48 !rounded-full" />
+          <Bone className="h-[54px] sm:w-40 !rounded-full" />
+        </div>
+      </div>
+      <Bone className="h-[56vh] lg:h-[600px] !rounded-[var(--radius)]" />
+    </div>
+  </div>
+);
 
 const LoadingScreen = ({ label = "Loading the studio" }) => (
   <div className="min-h-screen bg-base text-white flex items-center justify-center">
@@ -512,6 +549,8 @@ function AdminApp() {
 // ═══════════════════════════════════════════════════════════
 
 const BOOKING_ERRORS = [
+  [/too many/i, "That's a lot of bookings in a short time. Wait an hour, or message the studio on WhatsApp."],
+  [/vehicle size/i, "Go back to the first step and choose your car's size."],
   [/fully booked/i, "That day is fully booked. Pick another date."],
   [/valid phone/i, "Check your phone number. Include the country code if you're outside the UAE."],
   [/name/i, "Please enter your name."],
@@ -528,13 +567,15 @@ function PublicApp() {
   const [view, setView] = useState("home"); // home | book | track | done
   const [startPanels, setStartPanels] = useState([]);
   const [confirmation, setConfirmation] = useState(null);
+  const [trackFirst, setTrackFirst] = useState(null); // { plate, last4 } straight after booking
 
-  const navigate = (v) => {
+  const navigate = (v, lookup = null) => {
+    setTrackFirst(lookup);
     setView(v);
     window.scrollTo({ top: 0 });
   };
 
-  const submitBooking = async (form) => {
+  const submitBooking = async (form, { onSaved } = {}) => {
     const picked = form.packageIds.map((id) => shop.packages.find((p) => p.id === id)).filter(Boolean);
     const extra = form.packageIds.slice(1);
     const { data, error } = await supabase.rpc("create_booking", {
@@ -576,12 +617,15 @@ function PublicApp() {
       onRequest: picked.some((p) => packagePrice(p, form.vehicle.size, shop.settings?.size_multipliers) === null)
         || form.addons.some((id) => !(Number(shop.addons.find((a) => a.id === id)?.price) > 0)),
     });
+    // Let the button show its tick before the page changes
+    onSaved?.();
+    await new Promise((resolve) => setTimeout(resolve, 650));
     navigate("done");
     return true;
   };
 
-  if (shop.loading || skin.loading) return <LoadingScreen />;
-  if (shop.error) return <ErrorScreen error={shop.error} />;
+  const ready = !shop.loading && !skin.loading;
+  if (ready && shop.error) return <ErrorScreen error={shop.error} />;
 
   const shopView = { ...shop, settings };
 
@@ -589,6 +633,7 @@ function PublicApp() {
     <div className="min-h-screen bg-base text-[color:var(--ink)]">
       <Backdrop />
       <Toaster />
+      <SkeletonHandoff ready={ready} skeleton={<HomeSkeleton notice={!!skin.slug} />}>
       <TopBar settings={settings} view={view} onNavigate={navigate} />
 
       {view === "home" && (
@@ -608,17 +653,21 @@ function PublicApp() {
       )}
       {view === "track" && (
         <div className="relative z-10">
-          <TrackingView packages={shop.packages} stages={shop.stages} addons={shop.addons} settings={settings} />
+          <TrackingView packages={shop.packages} stages={shop.stages} addons={shop.addons} settings={settings} initial={trackFirst} />
         </div>
       )}
       {view === "done" && confirmation && (
         <ConfirmationScreen
           data={confirmation}
           settings={settings}
-          onTrack={() => navigate("track")}
+          onTrack={() => navigate("track", {
+            plate: confirmation.booking.vehicle_reg,
+            last4: String(confirmation.booking.customer_phone || "").replace(/\D/g, "").slice(-4),
+          })}
           onHome={() => navigate("home")}
         />
       )}
+      </SkeletonHandoff>
     </div>
   );
 }
