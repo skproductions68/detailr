@@ -23,7 +23,7 @@ Built specifically for paint protection workflows: customers choose the exact pa
 - Demo links are generated per prospect from their public website.
 
 ## Capabilities and Constraints
-- React 19 + Vite + Tailwind + three.js + GSAP, Supabase (project `gxarqolizftthhaxekka`), deployed on Vercel.
+- React 19 + Vite + Tailwind + three.js + GSAP, Supabase (project `schuwlnuwaahmzauxayz`), deployed on Vercel.
 - Single-tenant database per shop: one `shop_settings` row holds identity; demo skins overlay it per `?studio=` slug.
 - Body types for 3D: sedan, SUV, large SUV, pickup, coupe, hatchback (van as fallback). Panels map to 3D zones.
 - Customer data (bookings) is never readable by anonymous visitors; tracking needs plate plus last 4 phone digits.
