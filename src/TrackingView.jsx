@@ -1,5 +1,5 @@
 // TrackingView.jsx
-// Customer lookup: registration plate + last 4 digits of the phone used to
+// Customer lookup: registration plate + the phone number (last 4 digits) used to
 // book. The database returns only that one booking (no phone, first name
 // only) with its stage photos, via the track_booking() function. The page
 // re-checks every 20 s while open so new stages and photos appear.
@@ -21,7 +21,7 @@ const lookUp = async (q) => {
 };
 
 const PROBLEMS = {
-  none: ["No booking found", "Check the plate and the last 4 digits of the phone you booked with."],
+  none: ["No booking found", "Check the registration number and the mobile number you booked with."],
   limit: ["Too many tries", "Wait 15 minutes and try again, or message the studio."],
   offline: ["We couldn't check just now", "Check your connection and try again."],
 };
@@ -30,7 +30,7 @@ const fmtDay = (iso) => new Date(iso + "T00:00:00").toLocaleDateString(undefined
 
 export default function TrackingView({ packages, stages, addons = [], settings, initial = null }) {
   const [plate, setPlate] = useState(initial?.plate || "");
-  const [last4, setLast4] = useState(initial?.last4 || "");
+  const [phone, setPhone] = useState(initial?.phone || "");
   const [query, setQuery] = useState(null); // the lookup that found the booking on screen
   const [booking, setBooking] = useState(null);
   const [problem, setProblem] = useState(null);
@@ -38,7 +38,9 @@ export default function TrackingView({ packages, stages, addons = [], settings, 
   const [lightbox, setLightbox] = useState(null);
   const latest = useRef(0);
 
-  const canSearch = plate.trim() && /^\d{4}$/.test(last4);
+  // Only the last 4 digits are sent, so spaces, + and country code don't matter
+  const digits = phone.replace(/\D/g, "");
+  const canSearch = plate.trim() && digits.length >= 4;
 
   const run = useCallback(async (q) => {
     const turn = ++latest.current;
@@ -56,7 +58,7 @@ export default function TrackingView({ packages, stages, addons = [], settings, 
     setBusy(true);
     setProblem(null);
     setBooking(null);
-    run({ plate: plate.trim(), last4 });
+    run({ plate: plate.trim(), last4: digits.slice(-4) });
   };
 
   // Straight after booking, the plate and digits are already known
@@ -91,20 +93,20 @@ export default function TrackingView({ packages, stages, addons = [], settings, 
   return (
     <main className="max-w-2xl mx-auto px-5 sm:px-8 pt-6 sm:pt-12 pb-24">
       <h1 className="display text-white text-[clamp(2rem,6vw,3rem)]">Track your car</h1>
-      <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Use your plate and the last 4 digits of the phone you booked with.</p>
+      <p className="mt-2 text-[16px] text-[color:var(--ink-2)]">Enter your registration number and the mobile number you booked with.</p>
 
-      <form onSubmit={search} className="mt-8 grid grid-cols-[minmax(0,1fr),7rem] sm:grid-cols-[minmax(0,1fr),8rem,auto] gap-3 items-end">
+      <form onSubmit={search} className="mt-8 grid sm:grid-cols-2 gap-4">
         <div>
-          <label htmlFor="t-plate" className="field-label">Registration plate</label>
+          <label htmlFor="t-plate" className="field-label">Registration number</label>
           <input id="t-plate" className="field font-mono tracking-wider uppercase" autoCapitalize="characters" autoComplete="off" maxLength={20}
             placeholder="A 12345" value={plate} onChange={(e) => { setPlate(e.target.value); setProblem(null); }} />
         </div>
         <div>
-          <label htmlFor="t-last4" className="field-label">Last 4 digits</label>
-          <input id="t-last4" className="field font-mono tracking-wider" inputMode="numeric" autoComplete="off"
-            placeholder="4567" value={last4} onChange={(e) => { setLast4(e.target.value.replace(/\D/g, "").slice(0, 4)); setProblem(null); }} />
+          <label htmlFor="t-phone" className="field-label">Mobile number</label>
+          <input id="t-phone" type="tel" className="field tracking-wider" autoComplete="tel" maxLength={25}
+            placeholder="050 123 4567" value={phone} onChange={(e) => { setPhone(e.target.value.replace(/[^\d+\s()-]/g, "")); setProblem(null); }} />
         </div>
-        <button type="submit" disabled={!canSearch || busy} className="btn btn-primary !min-h-[52px] col-span-2 sm:col-span-1">
+        <button type="submit" disabled={!canSearch || busy} className="btn btn-primary !min-h-[52px] sm:col-span-2">
           <Search size={17} aria-hidden="true" /> Find my car
         </button>
       </form>

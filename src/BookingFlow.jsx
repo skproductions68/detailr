@@ -396,7 +396,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
               <Field id="year" label="Year (optional)">
                 <input id="year" className="field tnum" inputMode="numeric" maxLength={4} placeholder="2024" value={form.vehicle.year} onChange={(e) => setVehicle({ year: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
               </Field>
-              <Field id="reg" label="Registration plate" error={errors.reg}>
+              <Field id="reg" label="Registration number" error={errors.reg}>
                 <input id="reg" className="field font-mono tracking-wider uppercase" autoCapitalize="characters" placeholder="A 12345" value={form.vehicle.reg} onChange={(e) => setVehicle({ reg: e.target.value.toUpperCase() })} aria-invalid={!!errors.reg} />
               </Field>
             </div>
@@ -641,7 +641,7 @@ export default function BookingFlow({ shop, onSubmit, initialPanels = [] }) {
                 <Field id="name" label="Your name" error={errors.name}>
                   <input id="name" className="field" autoComplete="name" value={form.customer.name} onChange={(e) => setForm((f) => ({ ...f, customer: { ...f.customer, name: e.target.value } }))} aria-invalid={!!errors.name} />
                 </Field>
-                <Field id="phone" label="Mobile (WhatsApp)" error={errors.phone} hint="Its last 4 digits let you track your car.">
+                <Field id="phone" label="Mobile (WhatsApp)" error={errors.phone} hint="You will use it to track your car.">
                   <input id="phone" className="field tnum" type="tel" autoComplete="tel" inputMode="tel" placeholder="+971 50 123 4567" value={form.customer.phone} onChange={(e) => setForm((f) => ({ ...f, customer: { ...f.customer, phone: e.target.value } }))} aria-invalid={!!errors.phone} />
                 </Field>
               </div>

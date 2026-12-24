@@ -324,7 +324,7 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
           <button onClick={onHome} className="min-h-[44px] text-[15px] text-[color:var(--ink-3)] hover:text-white">Back to home</button>
         </div>
         <p className="mt-6 text-[14px] text-[color:var(--ink-3)] leading-relaxed">
-          Track your car any time with your plate and the last 4 digits of your phone, including photos of each stage.
+          Track your car any time with your registration number and mobile number, including photos of each stage.
         </p>
       </div>
 
@@ -344,7 +344,7 @@ const ConfirmationScreen = ({ data, settings, onTrack, onHome }) => {
           <span style={{ fontSize: 16 }}>Total: {totalLabel}</span>
         </div>
         <div style={{ marginTop: 18, fontSize: 10, color: "#777" }}>
-          Track your vehicle online with your plate and the last 4 digits of your phone. Issued {new Date().toLocaleDateString()}.
+          Track your vehicle online with your registration number and mobile number. Issued {new Date().toLocaleDateString()}.
         </div>
       </div>
     </main>
@@ -567,7 +567,7 @@ function PublicApp() {
   const [view, setView] = useState("home"); // home | book | track | done
   const [startPanels, setStartPanels] = useState([]);
   const [confirmation, setConfirmation] = useState(null);
-  const [trackFirst, setTrackFirst] = useState(null); // { plate, last4 } straight after booking
+  const [trackFirst, setTrackFirst] = useState(null); // { plate, phone, last4 } straight after booking
 
   const navigate = (v, lookup = null) => {
     setTrackFirst(lookup);
@@ -662,6 +662,7 @@ function PublicApp() {
           settings={settings}
           onTrack={() => navigate("track", {
             plate: confirmation.booking.vehicle_reg,
+            phone: confirmation.booking.customer_phone || "",
             last4: String(confirmation.booking.customer_phone || "").replace(/\D/g, "").slice(-4),
           })}
           onHome={() => navigate("home")}
